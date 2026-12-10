@@ -1,9 +1,9 @@
 # Ellie
 
-A local, offline AI assistant for Elite Dangerous engineering. Ask it what a blueprint costs, what
-you're missing to apply it, how many of a material you have, where an engineer is, which engineer to
-unlock next, or how far away a system is. It runs entirely on your machine through
-[Ollama](https://ollama.com).
+A local, offline AI assistant for Elite Dangerous engineering. Ask it what you can craft right now on
+your ship, what a blueprint costs, what you're missing to apply it, how many of a material you have,
+where an engineer is, which engineer to unlock next, or how far away a system is. It runs entirely on
+your machine through [Ollama](https://ollama.com).
 
 > **Status: early / work in progress.** The data layer, journal watcher and terminal chat work. A
 > setup script and a desktop chat window are planned but not built yet, so setup is manual for now.
@@ -17,12 +17,12 @@ model only does two things: pick one of a handful of read-only functions, and ph
 Elite journal ──► journal_watcher.py ─┐
 Engineers.xlsx ─► ingest_excel.py ────┤
 Coriolis data ──► ingest_coriolis.py ─┼─► elite-dangerous.db ──► query_functions.py ──► ellie_chat.py ◄─► Ollama
-EDSM dumps ─────► ingest_edsm.py ─────┘      (SQLite)             (the 12 tools)        (chat loop)
+EDSM dumps ─────► ingest_edsm.py ─────┘      (SQLite)             (the 13 tools)        (chat loop)
 ```
 
 The tools: `get_blueprint`, `get_experimental_effect`, `missing_materials`, `plan_upgrade`, `get_engineer`,
 `next_engineer_unlocks`, `get_material_count`, `player_state`, `distance_to_system`, and for your ship
-`get_current_loadout`, `get_ship_info` and `simulate_module_swap`. Your materials, ranks, ship, location
+`craft_options`, `get_current_loadout`, `get_ship_info` and `simulate_module_swap`. Your materials, ranks, ship, location
 and engineer progress are read from the game's own journal files, so nothing is sent anywhere and no
 account is needed.
 

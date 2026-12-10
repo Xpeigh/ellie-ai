@@ -116,3 +116,15 @@ The journal watcher keeps your engineer progress current, and both answers say w
 ```bash
 python crafted_from_journal.py
 ```
+
+
+## What you can craft now
+
+`craft_options` answers "what can I craft now?" for the ship you are flying. Ask about the whole ship and it says what you can do, what is waiting for an engineer, and how many modules could switch to another upgrade; name a module for the detail.
+
+- **Ready** means you hold the materials for at least one roll **and** an engineer you have unlocked has the rank for that grade. **Blocked** means you have the materials but no engineer yet; **short** means you lack materials.
+- The next grade is offered once the current one is at least 85% finished, which is when every step up in the owner's journal happened. Another blueprint always starts again at grade 1.
+- An experimental effect is offered only to an engineered module that has none. No data says which engineer applies which effect, so Ellie names those who offer the module's blueprint at its grade, says they *should* be able to, and that it is done at their base.
+- Only the ship you are flying is covered: the journal does not say what is fitted to stored ships.
+
+The journal watcher updates a module as soon as you craft on it, along with the ship's empty mass. The maximum jump range shows again after the game's next loadout report.
