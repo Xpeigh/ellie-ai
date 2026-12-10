@@ -88,7 +88,13 @@ def build_schema(conn):
 
         CREATE TABLE IF NOT EXISTS engineer_progress (
             engineer_name TEXT PRIMARY KEY, rank_stage TEXT, rank_value INTEGER,
-            last_updated TEXT
+            last_updated TEXT, rank_progress INTEGER
+        );
+
+        -- every blueprint the commander has ever crafted: a SET, because the
+        -- watcher replays a journal file on every start and counts would double
+        CREATE TABLE IF NOT EXISTS crafted_blueprints (
+            fdname TEXT PRIMARY KEY, last_crafted TEXT
         );
 
         CREATE TABLE IF NOT EXISTS current_loadout (
@@ -129,6 +135,9 @@ def build_schema(conn):
     for col in ("current_x", "current_y", "current_z"):
         if col not in existing:
             conn.execute(f"ALTER TABLE commander_status ADD COLUMN {col} REAL")
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(engineer_progress)")}
+    if "rank_progress" not in existing:
+        conn.execute("ALTER TABLE engineer_progress ADD COLUMN rank_progress INTEGER")
     # same for ship_state: the jump-time optimal mass was added after the table.
     # A snapshot written before the column existed has no jump-time optimal
     # mass, which would now read as "drive was not engineered" and let the jump
@@ -338,6 +347,21 @@ def adjust_material(conn, name, category, display_name, delta):
     conn.commit()
 
 
+def record_craft(conn, event):
+    """Remember that the commander has crafted this blueprint, keeping the latest time. An
+    experimental-effect craft is not a blueprint craft. Replaying events changes nothing."""
+    blueprint = event.get("BlueprintName")
+    if not blueprint or event.get("ApplyExperimentalEffect"):
+        return
+    conn.execute(
+        "INSERT INTO crafted_blueprints (fdname, last_crafted) VALUES (?, ?) "
+        "ON CONFLICT(fdname) DO UPDATE SET "
+        "last_crafted = MAX(COALESCE(last_crafted, ''), COALESCE(excluded.last_crafted, ''))",
+        (blueprint, event.get("timestamp")),
+    )
+    conn.commit()
+
+
 def process_event(conn, event):
     etype = event.get("event")
 
@@ -427,6 +451,7 @@ def process_event(conn, event):
         # already have on record for that material (see adjust_material).
         for ing in event.get("Ingredients", []):
             adjust_material(conn, ing.get("Name"), ing.get("Category"), ing.get("Name_Localised"), -ing.get("Count", 0))
+        record_craft(conn, event)
     elif etype == "EngineerContribution":
         if event.get("Type") == "Materials":
             adjust_material(conn, event.get("Material"), event.get("Category"), event.get("Material"), -event.get("Quantity", 0))
@@ -464,12 +489,14 @@ def process_event(conn, event):
             if not name:
                 continue
             conn.execute(
-                "INSERT INTO engineer_progress VALUES (?,?,?,?) "
+                "INSERT INTO engineer_progress (engineer_name, rank_stage, rank_value, last_updated, rank_progress) "
+                "VALUES (?,?,?,?,?) "
                 "ON CONFLICT(engineer_name) DO UPDATE SET "
                 "rank_stage = COALESCE(excluded.rank_stage, rank_stage), "
                 "rank_value = COALESCE(excluded.rank_value, rank_value), "
+                "rank_progress = COALESCE(excluded.rank_progress, rank_progress), "
                 "last_updated = excluded.last_updated",
-                (name, eng.get("Progress"), eng.get("Rank"), now),
+                (name, eng.get("Progress"), eng.get("Rank"), now, eng.get("RankProgress")),
             )
         conn.commit()
     elif etype == "Loadout":

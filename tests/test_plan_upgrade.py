@@ -26,7 +26,8 @@ def _conn(path):
 
 def _engineer(path, name, stage, rank=None):
     conn = sqlite3.connect(path)
-    conn.execute("INSERT OR REPLACE INTO engineer_progress VALUES (?,?,?,?)", (name, stage, rank, "2026-11-08T00:00:00Z"))
+    conn.execute("INSERT OR REPLACE INTO engineer_progress (engineer_name, rank_stage, rank_value, last_updated) VALUES (?,?,?,?)",
+                 (name, stage, rank, "2026-11-08T00:00:00Z"))
     conn.commit()
     conn.close()
 
