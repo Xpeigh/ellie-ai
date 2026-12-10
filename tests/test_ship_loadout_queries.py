@@ -867,3 +867,38 @@ def test_a_full_real_loadout_stays_compact_too(tmp_path):
     _type9_now(tmp_path)
     size = len(json.dumps(qf.get_current_loadout()))
     assert size <= 2600, size
+
+
+def test_after_a_drive_craft_the_new_mass_is_used_and_no_old_maximum_or_warning_is_shown(tmp_path):
+    """Crafting adds mass to the drive before the game writes a new Loadout. The next jump is made with
+    that mass, so the jump check must agree with it, and the old maximum range must be gone."""
+    path = _db(tmp_path)
+    conn = sqlite3.connect(path)
+    jw.process_event(conn, {
+        "event": "EngineerCraft", "Slot": "FrameShiftDrive",
+        "Module": "int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii",
+        "BlueprintName": "FSD_LongRange", "Level": 5, "Quality": 1.0, "Ingredients": [],
+        "Modifiers": [{"Label": "Mass", "Value": 208.0, "OriginalValue": 160.0},
+                      {"Label": "FSDOptimalMass", "Value": 7333.77, "OriginalValue": 4670.0}],
+    })
+    jw.process_event(conn, {"event": "Cargo", "Vessel": "Ship", "Count": 0})
+    conn.close()
+    reader = qf._connect()
+    try:
+        params = qf._fitted_fsd_params(reader)
+    finally:
+        reader.close()
+    mass = 1286.300049 + 48.0 + 100.0                       # the crafted ship with 100 t of fuel on board
+    used = params["fuelmul"] * (20.0 * mass / params["optmass"]) ** params["fuelpower"]
+    conn = sqlite3.connect(path)
+    jw.process_event(conn, {"event": "FSDJump", "StarSystem": "Sol", "StarPos": [0.0, 0.0, 0.0],
+                            "timestamp": "2026-12-10T12:05:00Z",
+                            "JumpDist": 20.0, "FuelUsed": used, "FuelLevel": 100.0 - used})
+    conn.close()
+
+    result = qf.get_current_loadout()
+    assert result["unladen_mass"] == 1334.3
+    assert result["jump_range_max"] is None
+    assert result["jump_range_now"] > 0
+    assert "warning" not in result
+    assert "max" not in result["summary"]

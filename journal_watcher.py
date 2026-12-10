@@ -362,6 +362,68 @@ def record_craft(conn, event):
     conn.commit()
 
 
+def _modifier(modifiers_json, label):
+    """(Value, OriginalValue) of one stored Engineering modifier, each None when it is not there. The text
+    comes from the journal, so anything that is not a list holding such a modifier reads as "not there"."""
+    try:
+        modifiers = json.loads(modifiers_json) if modifiers_json else None
+    except (ValueError, TypeError):
+        return None, None
+    if not isinstance(modifiers, list):
+        return None, None
+    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    for modifier in modifiers:
+        if isinstance(modifier, dict) and modifier.get("Label") == label:
+            return number(modifier.get("Value")), number(modifier.get("OriginalValue"))
+    return None, None
+
+
+def _modifier_change(before_json, after_json, label):
+    """How much a module's `label` figure moved between two sets of modifiers. A set without the modifier
+    means the module's base figure, which the other set's OriginalValue gives."""
+    old, old_base = _modifier(before_json, label)
+    new, new_base = _modifier(after_json, label)
+    base = new_base if new_base is not None else old_base
+    old = base if old is None else old
+    new = base if new is None else new
+    return new - old if old is not None and new is not None else 0.0
+
+
+def apply_craft(conn, event):
+    """Put a craft onto the fitted module straight away: the game writes the next full Loadout minutes
+    later, sometimes not until the next session, and until then Ellie would offer the grade just applied.
+    The ship's empty mass and cargo room move with it, and the stored maximum jump range is cleared
+    because it no longer describes this ship. Only the slot holding that very module is touched, and
+    applying the same event again changes nothing."""
+    slot, module, blueprint = event.get("Slot"), event.get("Module"), event.get("BlueprintName")
+    if not (slot and module and blueprint):
+        return
+    row = conn.execute(
+        "SELECT item, engineering_blueprint, engineering_level, engineering_quality, engineering_experimental, "
+        "engineering_modifiers_json FROM current_loadout_modules WHERE slot = ?", (slot,)).fetchone()
+    if row is None or (row[0] or "").lower() != str(module).lower():
+        return
+    _, old_blueprint, old_level, old_quality, old_effect, old_modifiers = row
+    same = (old_blueprint or "").lower() == str(blueprint).lower()
+    # A roll on the same blueprint does not repeat the effect already on the module; a new blueprint drops it.
+    effect = event.get("ApplyExperimentalEffect") or event.get("ExperimentalEffect") or (old_effect if same else None)
+    modifiers = json.dumps(event["Modifiers"]) if "Modifiers" in event else (old_modifiers if same else None)
+    new = (blueprint, event.get("Level", old_level), event.get("Quality", old_quality), effect, modifiers)
+    if new == (old_blueprint, old_level, old_quality, old_effect, old_modifiers):
+        return
+    now = _now_iso()
+    conn.execute(
+        "UPDATE current_loadout_modules SET engineering_blueprint = ?, engineering_level = ?, engineering_quality = ?, "
+        "engineering_experimental = ?, engineering_modifiers_json = ?, last_updated = ? WHERE slot = ?", (*new, now, slot))
+    # NULL + a number stays NULL: a total the Loadout never gave stays unknown.
+    conn.execute(
+        "UPDATE current_loadout SET unladen_mass = unladen_mass + ?, cargo_capacity = cargo_capacity + ?, "
+        "max_jump_range = NULL, last_updated = ? WHERE id = 1",
+        (_modifier_change(old_modifiers, modifiers, "Mass"),
+         _modifier_change(old_modifiers, modifiers, "CargoCapacity"), now))
+    conn.commit()
+
+
 def process_event(conn, event):
     etype = event.get("event")
 
@@ -450,12 +512,13 @@ def process_event(conn, event):
             adjust_material(conn, received.get("Material"), received.get("Category"),
                             received.get("Material_Localised") or received.get("Material"), received.get("Quantity", 0))
     elif etype == "EngineerCraft":
-        # NOT VERIFIED against a real file -- Ingredients items may or may not
-        # carry a Category; passing None falls back to whatever category we
-        # already have on record for that material (see adjust_material).
+        # Real Ingredients carry no Category; passing None keeps whatever
+        # category we already have on record for that material.
         for ing in event.get("Ingredients", []):
             adjust_material(conn, ing.get("Name"), ing.get("Category"), ing.get("Name_Localised"), -ing.get("Count", 0))
         record_craft(conn, event)
+        apply_craft(conn, event)
+
     elif etype == "EngineerContribution":
         if event.get("Type") == "Materials":
             adjust_material(conn, event.get("Material"), event.get("Category"), event.get("Material"), -event.get("Quantity", 0))
