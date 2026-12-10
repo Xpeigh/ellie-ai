@@ -104,3 +104,15 @@ python rolls_from_journal.py
 ```
 
 prints the table your journal produces. Engineers per blueprint and grade come from Coriolis; Coriolis misspells "Felicity Farseer" in nine lists, which Ellie corrects.
+
+## Engineer unlocks
+
+`next_engineer_unlocks` answers "which engineer should I unlock next?". It counts **blueprint grades**: one blueprint at one grade on one kind of module, as Coriolis lists engineers. It orders the engineers you have not unlocked one at a time, so each one's figure is only what it adds beyond those listed above it. Blueprints you have crafted before come first. An engineer you have unlocked counts for every grade they offer, whatever your rank with them. Odyssey engineers are not ranked.
+
+`get_engineer` says where you stand with one engineer, and ticks two kinds of unlock requirement from your journal: referrals ("1/3 progress to G4 with X") and ranks ("Combat rank ≥ Expert"). Everything else is quoted from your spreadsheet as written. Where the spreadsheet and the game disagree about whether you have been invited, the game wins.
+
+The journal watcher keeps your engineer progress current, and both answers say when it was last read. `python setup.py` fills the list of blueprints you have crafted from your older journals; to do that by itself:
+
+```bash
+python crafted_from_journal.py
+```

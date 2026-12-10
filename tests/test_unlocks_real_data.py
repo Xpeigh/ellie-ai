@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import journal_watcher as jw
 import query_functions as qf
 
-UNLOCKED = ["Broo Tarquin", "Didi Vatermann", "Elvira Martuuk", "Felicity Farseer", "Hera Tani", "Lei Cheung",
+UNLOCKED = ["Broo Tarquin", "Elvira Martuuk", "Felicity Farseer", "Hera Tani", "Lei Cheung",
             "Liz Ryder", "Marco Qwent", "Selene Jean", "The Dweller", "Tod 'The Blaster' McQuinn", "Zacariah Nemo"]
 
 
@@ -33,18 +33,18 @@ def _picks(result):
 
 
 def test_with_the_commanders_crafts_the_order_is_the_specs(coriolis_db):
-    """Spec 6.5: twelve unlocked and thirteen blueprints crafted."""
+    """Spec 6.5: eleven unlocked and thirteen blueprints crafted."""
     _commander(coriolis_db, CRAFTED)
     r = qf.next_engineer_unlocks(10)
-    assert (r["total_blueprint_grades"], r["reachable_now"], r["still_out_of_reach_after_these"]) == (907, 602, 0)
+    assert (r["total_blueprint_grades"], r["reachable_now"], r["still_out_of_reach_after_these"]) == (907, 592, 0)
     assert _picks(r) == [("Marsha Hicks", 9, 94, 22), ("Etienne Dorn", 6, 99, 23),
-                         ("Petra Olmanova", 4, 92, 20), ("Mel Brandon", 2, 20, 5)]
+                         ("Petra Olmanova", 4, 92, 20), ("Mel Brandon", 2, 30, 10)]
 
 
 def test_without_craft_history_the_order_goes_by_blueprint_grades_alone(coriolis_db):
     _commander(coriolis_db)
     r = qf.next_engineer_unlocks(10)
     assert _picks(r) == [("Ram Tah", 0, 127, 15), ("Etienne Dorn", 0, 99, 23), ("Marsha Hicks", 0, 46, 22),
-                         ("Mel Brandon", 0, 20, 5), ("Petra Olmanova", 0, 13, 5)]
-    assert sum(e["adds"]["blueprint_grades"] for e in r["engineers"]) == 305
+                         ("Mel Brandon", 0, 30, 10), ("Petra Olmanova", 0, 13, 5)]
+    assert sum(e["adds"]["blueprint_grades"] for e in r["engineers"]) == 315
     assert "On their own they would open 94." in r["summary"]          # Marsha, who adds only 46 here
