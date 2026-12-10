@@ -1,0 +1,144 @@
+"""
+The engineer unlock tracker's pure parts: reading the requirement lines in the engineers sheet, saying
+where the commander stands, saying how old the journal data is, and (below) ordering which engineer to
+unlock next. No database here: query_functions.py reads the tables and passes plain values in.
+"""
+import re
+from datetime import datetime, timedelta, timezone
+
+from blueprint_mapping import engineer_key
+
+STALE_AFTER_DAYS = 7
+NOT_RUN_NOTE = ("Ellie has no engineer data from your journal yet: run `python journal_watcher.py` once "
+                "(the game doesn't need to be running).")
+CANT_CHECK = "Ellie can't see this"
+
+_NICKNAME = re.compile(r"""\s+["'“‘][^"'“”‘’]+["'”’](?=\s)""")
+_REFERRAL = re.compile(r"^(\d+)\s*/\s*(\d+)\s+progress\s+to\s+G([1-5])\s+with\s+(.+)$", re.IGNORECASE)
+_RANK = re.compile(r"^(Combat|Trader|Explorer|Imperial Navy|Federal Navy)\s+rank\s*(?:≥|>=)\s*(.+)$", re.IGNORECASE)
+
+
+def name_keys(name):
+    """The keys an engineer's name can be found by: as written, and without a quoted nickname
+    ('Tod "The Blaster" McQuinn' is also 'Tod McQuinn'). Empty for a blank name."""
+    keys = {engineer_key(name), engineer_key(_NICKNAME.sub("", name or ""))}
+    keys.discard("")
+    return keys
+
+
+def find_engineer(engineers, name):
+    """The entry of {engineer_key: entry} for this name, however it is spelled; None when absent."""
+    wanted = name_keys(name)
+    for key in wanted:
+        if key in engineers:
+            return engineers[key]
+    return next((e for e in engineers.values() if wanted & name_keys(e["name"])), None)
+
+
+def _rank_text(who, rank, progress):
+    return f"{who} is rank {rank}" + (f" at {progress}%" if progress is not None and rank < 5 else "")
+
+
+def _check_referral(match, engineers):
+    """(met, detail) for 'N/M progress to G# with X': X is at rank # or above, or one rank below it
+    with at least N/M of the way there."""
+    needed, of, grade, who = int(match[1]), int(match[2]), int(match[3]), match[4].strip()
+    if not engineers:
+        return None, "no engineer data from your journal yet"
+    other = find_engineer(engineers, who)
+    if other is None or not other["stage"]:
+        return False, f"{who} has not been met"
+    if other["stage"] != "Unlocked":
+        return False, f"{who} is {other['stage'].lower()}, not unlocked"
+    rank, progress = other["rank"], other["rank_progress"]
+    if rank is None:
+        return None, f"{who}'s rank isn't known yet"
+    if rank >= grade:
+        return True, _rank_text(who, rank, progress)
+    if rank < grade - 1:
+        return False, _rank_text(who, rank, progress)
+    if progress is None:
+        return None, f"{who} is rank {rank}; the progress to rank {grade} isn't known yet"
+    return progress * of >= 100 * needed, _rank_text(who, rank, progress)
+
+
+def _check_rank(match, ladders):
+    """(met, detail) for 'Combat rank ≥ Expert', or None when the ladder or rank name is not one we know."""
+    names, mine = ladders.get(match[1].lower(), ([], None))
+    lowered = [n.lower() for n in names]
+    wanted = match[2].strip().lower()
+    if wanted not in lowered:
+        return None
+    if mine is None:
+        return None, "your rank isn't known yet"
+    have = names[mine] if 0 <= mine < len(names) else f"above {names[-1]}"
+    return mine >= lowered.index(wanted), f"you are {have}"
+
+
+def check_requirements(prerequisites, engineers, ladders):
+    """One {"text", "kind", "met", "detail"} per line of the sheet's requirement text. Only referrals
+    and ranks are judged; every other line is quoted with met None."""
+    checked = []
+    for line in (prerequisites or "").splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        referral, rank = _REFERRAL.match(text), _RANK.match(text)
+        kind, outcome = "other", None
+        if referral:
+            kind, outcome = "referral", _check_referral(referral, engineers)
+        elif rank:
+            outcome = _check_rank(rank, ladders)
+            kind = "rank" if outcome else "other"
+        met, detail = outcome if outcome else (None, CANT_CHECK)
+        checked.append({"text": text, "kind": kind, "met": met, "detail": detail})
+    return checked
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def freshness(as_of):
+    """{"as_of", "stale", "note"} for the newest time the watcher wrote engineer data."""
+    if not as_of:
+        return {"as_of": None, "stale": True, "note": NOT_RUN_NOTE}
+    try:
+        when = datetime.strptime(as_of, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return {"as_of": as_of, "stale": False, "note": None}
+    stale = utcnow() - when > timedelta(days=STALE_AFTER_DAYS)
+    note = f"Your journal data was last read on {when.date().isoformat()}"
+    note += ": run `python journal_watcher.py` to bring it up to date." if stale else "."
+    return {"as_of": as_of, "stale": stale, "note": note}
+
+
+def standing_summary(name, station, system, status, requirements, note):
+    """The paragraph the model reads back: where the commander stands with one engineer."""
+    stage, parts = status["stage"], []
+    if stage == "Unlocked":
+        rank, progress = status["rank"], status["rank_progress"]
+        detail = ""
+        if rank is not None:
+            further = f", {progress}% to the next" if rank < 5 and progress is not None else ""
+            detail = f" (rank {rank}{further})"
+        parts.append(f"You have unlocked {name}{detail}.")
+    elif stage == "not met":
+        parts.append(f"You haven't met {name} yet.")
+    elif stage != "unknown":
+        parts.append(f"{name} is not unlocked: the game lists you as {stage}.")
+    if system:
+        parts.append(f"{name} is at {station}, {system}." if station else f"{name} is in {system}.")
+    requirements = requirements or []
+    for label, met in (("Done", True), ("Not done", False)):
+        lines = [f"{r['text']} ({r['detail']})" for r in requirements if r["met"] is met]
+        if lines:
+            parts.append(f"{label}: " + "; ".join(lines) + ".")
+    unchecked = [r["text"] for r in requirements if r["met"] is None]
+    if unchecked:
+        parts.append("Ellie can't check: " + "; ".join(unchecked) + ".")
+    if stage == "Invited" and any(r["met"] is False for r in requirements):
+        parts.append("The sheet and the game disagree: the game has already invited you, so go by the game.")
+    if note:
+        parts.append(note)
+    return " ".join(parts)
