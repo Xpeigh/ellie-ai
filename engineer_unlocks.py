@@ -12,6 +12,7 @@ STALE_AFTER_DAYS = 7
 NOT_RUN_NOTE = ("Ellie has no engineer data from your journal yet: run `python journal_watcher.py` once "
                 "(the game doesn't need to be running).")
 CANT_CHECK = "Ellie can't see this"
+_STAGE_ORDER = {"Invited": 0, "Known": 1}          # anything else ("not met") comes after
 
 _NICKNAME = re.compile(r"""\s+["'“‘][^"'“”‘’]+["'”’](?=\s)""")
 _REFERRAL = re.compile(r"^(\d+)\s*/\s*(\d+)\s+progress\s+to\s+G([1-5])\s+with\s+(.+)$", re.IGNORECASE)
@@ -142,3 +143,38 @@ def standing_summary(name, station, system, status, requirements, note):
     if note:
         parts.append(note)
     return " ".join(parts)
+
+
+def unlock_order(offers, unlocked, used, stages, names, limit):
+    """Which engineer to unlock next, greedily: take whoever opens the most blueprint grades in
+    blueprints the commander crafts (then most overall, then Invited before Known, then name), count
+    those as reached, and repeat. Counts overlap between engineers, so each pick's "adds" is only what
+    the picks above it leave."""
+    open_rows = {row for row, who in offers.items() if not who & unlocked}
+    theirs = {}
+    for row in open_rows:
+        for key in offers[row]:
+            theirs.setdefault(key, set()).add(row)
+
+    def counts(rows):
+        return {"blueprint_grades": len(rows),
+                "in_blueprints_you_craft": sum(1 for r in rows if r[1] in used),
+                "at_grade_5": sum(1 for r in rows if r[2] == 5)}
+
+    remaining, left, picks = set(open_rows), set(theirs), []
+
+    def rank(key):
+        adds = theirs[key] & remaining
+        return (-sum(1 for r in adds if r[1] in used), -len(adds), _STAGE_ORDER.get(stages.get(key), 2), names[key])
+
+    while left and len(picks) < limit:
+        best = min(left, key=rank)
+        adds = theirs[best] & remaining
+        if not adds:
+            break
+        picks.append({"key": best, "adds": counts(adds), "on_its_own": counts(theirs[best])})
+        left.discard(best)
+        remaining -= adds
+    spent = sorted((k for k in left if not theirs[k] & remaining), key=lambda k: (-len(theirs[k]), names[k]))
+    return {"total": len(offers), "reachable_now": len(offers) - len(open_rows), "still_open": len(remaining),
+            "picks": picks, "nothing_more": [{"key": k, "on_its_own": counts(theirs[k])} for k in spent]}
