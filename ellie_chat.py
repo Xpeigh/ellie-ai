@@ -142,7 +142,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_engineer",
-            "description": "Get an engineer's location, prerequisites to unlock, and what blueprints/upgrades they offer.",
+            "description": "Get an engineer's location, prerequisites to unlock, what blueprints/upgrades they offer, and what the commander still has to do to unlock them.",
             "parameters": {
                 "type": "object",
                 "properties": {"name": {"type": "string", "description": "Engineer's name, e.g. 'Bill Turner'"}},
@@ -240,6 +240,17 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "next_engineer_unlocks",
+            "description": "Which engineer the commander should unlock next: ranks the engineers they have not unlocked by how many new blueprints each would open. Use it when the commander asks who to unlock next without naming an engineer.",
+            "parameters": {
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "description": "How many engineers to list, 1 to 10; only when the commander says"}},
+            },
+        },
+    },
 ]
 
 DISPATCH = {
@@ -254,6 +265,7 @@ DISPATCH = {
     "get_ship_info": qf.get_ship_info,
     "simulate_module_swap": qf.simulate_module_swap,
     "plan_upgrade": qf.plan_upgrade,
+    "next_engineer_unlocks": qf.next_engineer_unlocks,
 }
 
 

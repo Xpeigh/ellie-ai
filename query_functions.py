@@ -598,6 +598,73 @@ def get_engineer(name: str) -> dict:
     return result
 
 
+@_needs_setup
+def next_engineer_unlocks(limit: int = 5) -> dict:
+    """Which locked engineer to unlock next, in greedy order: each one is credited with the blueprint
+    grades it adds beyond the ones listed above it."""
+    count = 5
+    if _unset(limit) is not None:
+        count, problem = _coerce_int_in_range(limit, 1, 10, "limit")
+        if problem:
+            return {"found": False, "reason": problem}
+    conn = _connect()
+    try:
+        offers, names = {}, {}
+        for r in conn.execute("SELECT grp, fdname, grade, engineer FROM blueprint_engineers"):
+            key = engineer_key(r["engineer"])
+            offers.setdefault((r["grp"], r["fdname"], r["grade"]), set()).add(key)
+            names[key] = ENGINEER_ALIASES.get(squash(r["engineer"]), r["engineer"])
+        engineers, as_of = _journal_engineers(conn)
+        crafted = ({r[0] for r in conn.execute("SELECT fdname FROM crafted_blueprints")}
+                   if _has_table(conn, "crafted_blueprints") else set())
+        sheet = ({engineer_key(r["name"]): dict(r) for r in conn.execute("SELECT * FROM engineers")}
+                 if _has_table(conn, "engineers") else {})
+        ladders = _rank_ladders(conn)
+    finally:
+        conn.close()
+    if not offers:
+        return {"found": False, "reason": "Ellie has no list of which engineers offer which blueprint yet. Run `python setup.py`."}
+    if not engineers:
+        return {"found": False, "reason": eu.NOT_RUN_NOTE}
+
+    names.update({k: e["name"] for k, e in engineers.items() if k in names})      # the journal's spelling
+    stages = {k: e["stage"] for k, e in engineers.items()}
+    unlocked = {k for k, stage in stages.items() if stage == "Unlocked"}
+    order = eu.unlock_order(offers, unlocked, crafted, stages, names, count)
+    listed = []
+    for pick in order["picks"]:
+        key = pick["key"]
+        entry = {"name": names[key], "stage": stages.get(key) or "not met",
+                 "adds": pick["adds"], "on_its_own": pick["on_its_own"]}
+        row = sheet.get(key)
+        if row:
+            checked = eu.check_requirements(row["prerequisites"], engineers, ladders)
+            entry.update(system=row["system"], station=row["station"],
+                         not_done=[f"{c['text']} ({c['detail']})" for c in checked if c["met"] is False],
+                         cannot_check=[c["text"] for c in checked if c["met"] is None])
+        listed.append(entry)
+
+    fresh = eu.freshness(as_of)
+    result = {
+        "found": True, "engineers": listed, "reachable_now": order["reachable_now"],
+        "total_blueprint_grades": order["total"], "still_out_of_reach_after_these": order["still_open"],
+        "nothing_more_from": [{"name": names[o["key"]], "blueprint_grades_on_their_own": o["on_its_own"]["blueprint_grades"]}
+                              for o in order["nothing_more"]],
+        "as_of": fresh["as_of"], "stale": fresh["stale"],
+    }
+    notes = ["Every blueprint grade counts the same, however useful.",
+             "An engineer you have unlocked still needs ranking up before they offer their higher grades.",
+             "Odyssey suit and weapon engineers aren't ranked."]
+    notes.append("'Blueprints you craft' means a blueprint you have crafted before, on any module." if crafted
+                 else "No crafting history yet, so the order goes by blueprint grades alone.")
+    if not sheet:
+        notes.append("Locations and unlock requirements need your engineers spreadsheet.")
+    if fresh["note"]:
+        notes.append(fresh["note"])
+    result["summary"] = eu.ranking_summary(result, notes)
+    return result
+
+
 # Rank name tables, sourced from the documented journal manual (elite-journal.readthedocs.io/en/latest/Appendix)
 # -- translated here, in code, rather than left for the model to recall from
 # its own training data. That's the same "don't trust the model's memory"

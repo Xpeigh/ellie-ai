@@ -24,6 +24,7 @@ NEEDS_CORIOLIS_DATA = {
     "test_cross_check.py",
     "test_verify_blueprints.py",
     "test_plan_upgrade.py",
+    "test_unlocks_real_data.py",
 }
 
 

@@ -178,3 +178,35 @@ def unlock_order(offers, unlocked, used, stages, names, limit):
     spent = sorted((k for k in left if not theirs[k] & remaining), key=lambda k: (-len(theirs[k]), names[k]))
     return {"total": len(offers), "reachable_now": len(offers) - len(open_rows), "still_open": len(remaining),
             "picks": picks, "nothing_more": [{"key": k, "on_its_own": counts(theirs[k])} for k in spent]}
+
+
+def ranking_summary(result, notes):
+    """The paragraph the model reads back for "who should I unlock next", with every figure in it."""
+    parts = []
+    for i, e in enumerate(result["engineers"]):
+        where = f", at {e['station']}, {e['system']}" if e.get("station") and e.get("system") else ""
+        adds = e["adds"]
+        text = (f"{'Unlock next' if i == 0 else 'Then'}: {e['name']} ({e['stage']}{where}) adds "
+                f"{adds['blueprint_grades']} blueprint grades you can't reach now "
+                f"({adds['in_blueprints_you_craft']} in blueprints you craft, {adds['at_grade_5']} at grade 5).")
+        alone = e["on_its_own"]["blueprint_grades"]
+        if alone != adds["blueprint_grades"]:
+            text += f" On their own they would open {alone}."
+        if e.get("not_done"):
+            lines = "; ".join(e["not_done"])
+            if e["stage"] == "Invited":              # the game wins over the sheet
+                text += f" The sheet says not done: {lines}, but the game has already invited you, so go by the game."
+            else:
+                text += f" Not done yet: {lines}."
+        parts.append(text)
+    if not result["engineers"]:
+        parts.append("Your unlocked engineers already reach every blueprint grade any engineer offers.")
+    else:
+        parts.append(f"Your unlocked engineers reach {result['reachable_now']} of {result['total_blueprint_grades']} "
+                     f"blueprint grades today; {result['still_out_of_reach_after_these']} would still be out of reach "
+                     "after the engineers listed.")
+    if result["nothing_more_from"]:
+        others = ", ".join(f"{o['name']} ({o['blueprint_grades_on_their_own']} on their own)"
+                           for o in result["nothing_more_from"])
+        parts.append(f"These add nothing beyond the engineers listed: {others}.")
+    return " ".join(parts + notes)
