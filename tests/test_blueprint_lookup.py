@@ -408,3 +408,63 @@ def test_resolve_blueprint_gives_the_one_blueprint_or_a_miss(coriolis_db):
         assert resolved is None and miss["reason"] == "Module Reinforcement Package has no engineering blueprints in Ellie's data."
     finally:
         conn.close()
+
+
+def _meet(path, name, stage, rank=None):
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT OR REPLACE INTO engineer_progress (engineer_name, rank_stage, rank_value, last_updated) VALUES (?,?,?,?)",
+                 (name, stage, rank, "2026-12-10T00:00:00Z"))
+    conn.commit()
+    conn.close()
+
+
+def _stock(path, materials, count=50):
+    for name in materials:
+        _hold(path, name.lower().replace(" ", ""), name, count, "Manufactured")
+
+
+DIRTY_4 = ("Thrusters", "Dirty", 4)
+NEEDED = "you unlock Chloe Sedesi, Mel Brandon or Professor Palin"
+
+
+def test_missing_materials_says_who_is_needed_when_nobody_unlocked_can_apply_it(coriolis_db):
+    _meet(coriolis_db, "Chloe Sedesi", "Invited")
+    _stock(coriolis_db, qf.get_blueprint(*DIRTY_4)["materials"])
+    r = qf.missing_materials(*DIRTY_4)
+    assert r["have_everything"] is True and r["engineer_needed"] == NEEDED
+    assert r["summary"].startswith("You have everything for Thrusters, Dirty, grade 4 (per roll): ")
+    assert r["summary"].endswith(f" But you can't apply it until {NEEDED}.")
+
+
+def test_missing_materials_says_who_is_needed_when_materials_are_short_too(coriolis_db):
+    _meet(coriolis_db, "Chloe Sedesi", "Invited")
+    r = qf.missing_materials(*DIRTY_4)
+    assert r["have_everything"] is False
+    assert "You are short by: " in r["summary"] and r["summary"].endswith(f" But you can't apply it until {NEEDED}.")
+
+
+def test_missing_materials_adds_nothing_when_an_engineer_can_apply_it(coriolis_db):
+    _meet(coriolis_db, "Chloe Sedesi", "Unlocked", 4)
+    r = qf.missing_materials(*DIRTY_4)
+    assert "engineer_needed" not in r and "can't apply" not in r["summary"]
+
+
+def test_missing_materials_asks_for_a_higher_rank_when_that_is_what_is_missing(coriolis_db):
+    _meet(coriolis_db, "Chloe Sedesi", "Unlocked", 3)
+    assert qf.missing_materials(*DIRTY_4)["engineer_needed"] == (
+        "you rank Chloe Sedesi up to rank 4, or you unlock Mel Brandon or Professor Palin")
+
+
+def test_missing_materials_adds_nothing_without_engineer_data_from_the_journal(coriolis_db):
+    r = qf.missing_materials(*DIRTY_4)
+    assert r["found"] is True and "engineer_needed" not in r and "can't apply" not in r["summary"]
+
+
+def test_missing_materials_adds_nothing_when_ellie_lists_no_engineer(coriolis_db):
+    _meet(coriolis_db, "Chloe Sedesi", "Invited")
+    conn = sqlite3.connect(coriolis_db)
+    conn.execute("DELETE FROM blueprint_engineers WHERE grp = 't' AND fdname = 'Engine_Dirty' AND grade = 4")
+    conn.commit()
+    conn.close()
+    r = qf.missing_materials(*DIRTY_4)
+    assert r["found"] is True and "engineer_needed" not in r

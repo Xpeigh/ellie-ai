@@ -18,6 +18,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+import craft_rules as cr
 import engineer_unlocks as eu
 from blueprint_mapping import (BLUEPRINT_ALIASES, ENGINEER_ALIASES, GENERIC_EXTRA_WORDS, GROUP_SYNONYMS,
                                clean_material_name, engineer_key, fitted_blueprint, name_tokens, squash)
@@ -475,10 +476,25 @@ def _material_key(name):
     return name.lower().replace(" ", "").replace("-", "")
 
 
+def _engineer_wait(conn, module_name, upgrade_name, grade):
+    """Who is needed before anyone can apply this blueprint at this grade, as words that follow
+    'until'; None when someone already can, or when Ellie cannot tell (no engineer data from the
+    journal, no list of engineers for it, or a blueprint only the spreadsheet has)."""
+    tables = ("engineer_progress", "blueprint_engineers", "module_blueprints", "module_group_names", "coriolis_blueprints")
+    if not all(_has_table(conn, table) for table in tables) or not _journal_engineers(conn)[0]:
+        return None
+    groups = _resolve_module_groups(conn, module_name)
+    resolved, miss = _resolve_blueprint(conn, module_name, upgrade_name, groups)
+    if miss:
+        return None
+    return cr.who_is_needed(_engineers_offering(conn, groups, resolved["fdname"], grade), grade)
+
+
 @_needs_setup
 def missing_materials(module_name: str, upgrade_name: str, grade: int) -> dict:
     """Diffs ONE roll of a blueprint's requirement against what's actually on hand
-    right now (materials_inventory, kept current by journal_watcher.py)."""
+    right now (materials_inventory, kept current by journal_watcher.py), and says who
+    is needed when no unlocked engineer can apply it."""
     blueprint = get_blueprint(module_name, upgrade_name, grade)
     if not blueprint["found"]:
         result = {"found": False, "module": blueprint.get("module", module_name),
@@ -505,6 +521,7 @@ def missing_materials(module_name: str, upgrade_name: str, grade: int) -> dict:
             if on_hand < needed_qty:
                 missing[material] = {"need": needed_qty, "have": on_hand, "short_by": needed_qty - on_hand}
                 have_enough = False
+        wait = _engineer_wait(conn, blueprint["module"], str(upgrade_name or "").strip(), blueprint["grade"])
     finally:
         conn.close()
 
@@ -517,6 +534,9 @@ def missing_materials(module_name: str, upgrade_name: str, grade: int) -> dict:
                    + ", ".join(f"{m['short_by']} {name} (have {m['have']})" for name, m in missing.items()) + ".")
     if shared.get("other_requirements"):
         summary += f" Also listed: {', '.join(shared['other_requirements'])}."
+    if wait:
+        shared["engineer_needed"] = wait
+        summary += f" But you can't apply it until {wait}."
     return {**shared, "have_everything": have_enough, "missing": missing, "summary": summary}
 
 
