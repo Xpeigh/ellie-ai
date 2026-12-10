@@ -62,11 +62,11 @@ Craft history: counting crafts was rejected because the watcher replays a journa
 
 ### 6.1 Stored state
 
-**Rank progress.** `engineer_progress` gains `rank_progress INTEGER` (0-100). The watcher's `EngineerProgress` handler writes the journal's `RankProgress` the same way it writes `Rank`: `COALESCE(excluded.rank_progress, rank_progress)`, so an update that omits the field never blanks a stored value. The handler's `INSERT` names its columns instead of relying on column order. `build_schema` creates the column for new databases and adds it to existing ones with the same `PRAGMA table_info` / `ALTER TABLE` step it already uses for other late columns.
+**Rank progress.** `engineer_progress` gains `rank_progress INTEGER` (0-100). The watcher's `EngineerProgress` handler writes the journal's `RankProgress` the same way it writes `Rank`: `COALESCE(excluded.rank_progress, rank_progress)`, so an update that omits the field never blanks a stored value. One exception, found in review: the update the game sends after a rank-up carries `Rank` alone, so when the rank changes without a `RankProgress` the stored progress (which belonged to the old rank) becomes unknown. The handler's `INSERT` names its columns instead of relying on column order. `build_schema` creates the column for new databases and adds it to existing ones with the same `PRAGMA table_info` / `ALTER TABLE` step it already uses for other late columns.
 
 **Craft history.** A new table `crafted_blueprints (fdname TEXT PRIMARY KEY, last_crafted TEXT)`. The watcher's `EngineerCraft` handler, for a craft with no `ApplyExperimentalEffect` and a `BlueprintName`, upserts the row, keeping the later timestamp. A set with a maximum is unchanged by replaying the same events, which the watcher does on every start.
 
-**Backfill.** `crafted_from_journal.py` (importable function plus a small command line, like `rolls_from_journal.py`) scans every journal file, orders the `EngineerCraft` events by their own timestamp (F10), and fills the table. `setup.py` gains a step that runs it when `crafted_blueprints` is empty, in the same self-repairing style as the ship tables, and skips with a plain message when there is no journal folder. The table joins the "Live state" group in `STEP_TABLES` and in the readiness report.
+**Backfill.** `crafted_from_journal.py` (importable function plus a small command line, like `rolls_from_journal.py`) scans every journal file, orders the `EngineerCraft` events by their own timestamp (F10), and fills the table. `setup.py` gains a step that runs it every time (it is idempotent; running it only on an empty table would skip it whenever the watcher had been started first), and skips with a plain message when there is no journal folder. The table joins the "Live state" group in `STEP_TABLES` and in the readiness report.
 
 **Freshness.** `as_of` is the newest `engineer_progress.last_updated`. A shared helper reports it in every answer from the two tools and adds a plain note when it is more than 7 days before now (a constant, `STALE_AFTER_DAYS = 7`, with the clock injectable for tests). When `engineer_progress` is empty the answer says the watcher has not run and how to run it, instead of reporting "not met" for every engineer.
 
@@ -90,11 +90,11 @@ Each line of an engineer's `prerequisites` (split on newlines, trimmed) becomes 
 
 The name is matched with `engineer_key` against the sheet, so spelling variants and the quote styles resolve (F9). A miss behaves as today. It covers all 38 engineers in the sheet, ship-module and Odyssey alike; Odyssey engineers have no blueprint rows, so only their status and requirements are added.
 
-Unchanged keys: everything the function returns now (`found`, the sheet row, `unlocks_by_grade` or `upgrades`). New keys:
+Unchanged keys: everything the function returns now (`found`, the sheet row, `unlocks_by_grade` or `upgrades`). One fix to an old bug: `unlocks_by_grade` kept only one item per grade, so each value now names every item at that grade, comma separated. New keys:
 
 - `your_status`: `{stage, rank, rank_progress, as_of, stale}`; stage is Unlocked, Invited, Known or "not met".
 - `requirements`: the list from 6.3, in the sheet's order. Omitted for an unlocked engineer (nothing left to unlock); the rank and progress are given instead.
-- `summary`: a short paragraph the model can read back: the stage, which ticked lines are met or not (by name and reason), the lines Ellie cannot check (quoted), any sheet/game disagreement, the freshness note.
+- `summary`: a short paragraph the model can read back: the stage, which ticked lines are met or not (by name and reason), the lines Ellie cannot check (quoted), any sheet/game disagreement, what the engineer offers (only the summary is kept for follow-up questions), a rank-up caveat for an unlocked engineer below rank 5, the freshness note.
 
 The tool description gains one clause saying the answer also covers where the commander stands with the engineer (wording tuned on the benchmark, 7).
 

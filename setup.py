@@ -166,13 +166,10 @@ def ensure_live_tables():
 
 
 def setup_craft_history(journal_dir=None):
-    """Which blueprints you have crafted, from all your journals. Only needed while the list is
-    empty: journal_watcher.py adds to it as you play."""
+    """Which blueprints you have crafted, from all your journals. Runs every time (it is safe to
+    repeat): journal_watcher.py only reads your latest journal, so a list it started on its own
+    would be missing everything older."""
     _heading("Craft history (from your journals)")
-    existing = _table_count("crafted_blueprints")
-    if existing:
-        print(f"crafted_blueprints already has {existing} blueprints -- the journal watcher keeps it current.")
-        return True
     sys.path.insert(0, str(SCRIPT_DIR))
     import crafted_from_journal
     import journal_watcher as jw

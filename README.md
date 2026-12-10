@@ -103,6 +103,13 @@ It replays your latest journal, then keeps following it:
 python journal_watcher.py
 ```
 
+The engineer ranking also looks at which blueprints you have crafted before. To load that from your older
+journals, run this once:
+
+```bash
+python crafted_from_journal.py
+```
+
 **5. Chat** (in a second terminal):
 
 ```bash

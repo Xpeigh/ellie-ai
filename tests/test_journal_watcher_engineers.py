@@ -43,6 +43,17 @@ def test_an_update_without_rank_progress_does_not_blank_it(tmp_path):
     assert _progress(conn, "Marco Qwent") == ("Unlocked", 3, 52)
 
 
+def test_a_rank_up_that_gives_no_progress_forgets_the_old_ranks_progress(tmp_path):
+    """The game's mid-session update after a rank-up is just {"Engineer": ..., "Rank": 3}."""
+    conn = _conn(tmp_path)
+    jw.process_event(conn, {"event": "EngineerProgress", "Engineers": [
+        {"Engineer": "Marco Qwent", "Progress": "Unlocked", "Rank": 2, "RankProgress": 90}]})
+    jw.process_event(conn, {"event": "EngineerProgress", "Engineer": "Marco Qwent", "Rank": 2})
+    assert _progress(conn, "Marco Qwent") == ("Unlocked", 2, 90)             # same rank: still true
+    jw.process_event(conn, {"event": "EngineerProgress", "Engineer": "Marco Qwent", "Rank": 3})
+    assert _progress(conn, "Marco Qwent") == ("Unlocked", 3, None)           # the 90% belonged to rank 2
+
+
 def test_an_older_database_gains_the_column_and_keeps_its_rows(tmp_path):
     conn = sqlite3.connect(str(tmp_path / "old.db"))
     conn.execute("CREATE TABLE engineer_progress (engineer_name TEXT PRIMARY KEY, rank_stage TEXT, rank_value INTEGER, last_updated TEXT)")

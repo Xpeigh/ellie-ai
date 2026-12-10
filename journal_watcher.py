@@ -481,7 +481,9 @@ def process_event(conn, event):
         # Startup snapshot has an "Engineers" list; later updates are a single
         # engineer's fields at the top level. "Progress" is Known/Invited/
         # Unlocked; "Rank" only exists once unlocked. An update that omits a
-        # field must not blank what's already stored, hence the COALESCE.
+        # field must not blank what's already stored, hence the COALESCE. The
+        # one exception: the update after a rank-up carries Rank alone, and the
+        # stored RankProgress belonged to the old rank, so it becomes unknown.
         now = _now_iso()
         entries = event.get("Engineers") if "Engineers" in event else [event]
         for eng in entries:
@@ -494,7 +496,9 @@ def process_event(conn, event):
                 "ON CONFLICT(engineer_name) DO UPDATE SET "
                 "rank_stage = COALESCE(excluded.rank_stage, rank_stage), "
                 "rank_value = COALESCE(excluded.rank_value, rank_value), "
-                "rank_progress = COALESCE(excluded.rank_progress, rank_progress), "
+                "rank_progress = CASE WHEN excluded.rank_progress IS NOT NULL THEN excluded.rank_progress "
+                "WHEN excluded.rank_value IS NOT NULL AND excluded.rank_value IS NOT rank_value THEN NULL "
+                "ELSE rank_progress END, "
                 "last_updated = excluded.last_updated",
                 (name, eng.get("Progress"), eng.get("Rank"), now, eng.get("RankProgress")),
             )

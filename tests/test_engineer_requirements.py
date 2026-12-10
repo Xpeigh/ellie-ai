@@ -113,7 +113,7 @@ def test_when_the_game_has_invited_you_the_game_wins(referrer):
 
 
 @pytest.mark.parametrize("status, expected", [
-    ({"stage": "Unlocked", "rank": 3, "rank_progress": 52}, "You have unlocked Marco Qwent (rank 3, 52% to the next)."),
+    ({"stage": "Unlocked", "rank": 3, "rank_progress": 52}, "You have unlocked Marco Qwent (rank 3, 52% to the next). Their grades above 3 may need more rank with them first."),
     ({"stage": "Unlocked", "rank": 5, "rank_progress": 0}, "You have unlocked Marco Qwent (rank 5)."),
     ({"stage": "Unlocked", "rank": None, "rank_progress": None}, "You have unlocked Marco Qwent."),
     ({"stage": "not met", "rank": None, "rank_progress": None}, "You haven't met Marco Qwent yet."),

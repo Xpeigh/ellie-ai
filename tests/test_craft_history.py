@@ -54,7 +54,8 @@ def test_setup_fills_an_empty_table_without_asking(tmp_path, monkeypatch, capsys
     assert "2 blueprints" in capsys.readouterr().out
 
 
-def test_setup_leaves_a_filled_table_alone(tmp_path, monkeypatch, capsys):
+def test_setup_adds_older_crafts_even_after_the_watcher_has_recorded_one(tmp_path, monkeypatch, capsys):
+    """Starting the watcher before setup puts the latest journal's crafts in the table first."""
     path = tmp_path / "s.db"
     monkeypatch.setattr(setup_script, "DB_PATH", path)
     setup_script.ensure_live_tables()
@@ -62,8 +63,8 @@ def test_setup_leaves_a_filled_table_alone(tmp_path, monkeypatch, capsys):
     jw.record_craft(conn, _craft("Engine_Dirty", "2026-01-01T00:00:00Z"))
     conn.close()
     assert setup_script.setup_craft_history(_journals(tmp_path / "journals")) is True
-    assert _rows(path) == [("Engine_Dirty", "2026-01-01T00:00:00Z")]
-    assert "already has 1" in capsys.readouterr().out
+    assert [name for name, _ in _rows(path)] == ["Engine_Dirty", "FSD_LongRange", "Sensor_LongRange"]
+    assert "3 blueprints" in capsys.readouterr().out
 
 
 def test_setup_says_so_when_there_is_no_journal_folder(tmp_path, monkeypatch, capsys):

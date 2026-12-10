@@ -126,3 +126,36 @@ def test_a_database_without_the_new_column_still_works(tmp_path, monkeypatch):
     assert r["found"] is True
     assert r["requirements"][0]["met"] is None                  # progress unknown, not "no"
     assert "2026-09-21" in r["summary"]
+
+
+def test_every_offering_is_listed_not_just_one_per_grade(tmp_path, monkeypatch):
+    path = _db(tmp_path, monkeypatch)
+    conn = sqlite3.connect(path)
+    conn.executemany("INSERT INTO engineer_unlocks VALUES ('Felicity Farseer', ?, ?)",
+                     [(5, "Frame Shift Drive"), (3, "Thrusters"), (3, "Sensors"), (1, "Shield Booster")])
+    conn.commit()
+    conn.close()
+    r = qf.get_engineer("Felicity Farseer")
+    assert r["unlocks_by_grade"] == {1: "Shield Booster", 3: "Sensors, Thrusters", 5: "Frame Shift Drive"}
+    assert ("Felicity Farseer offers: Frame Shift Drive up to grade 5; Sensors, Thrusters up to grade 3; "
+            "Shield Booster up to grade 1.") in r["summary"]
+
+
+def test_an_odyssey_engineers_upgrades_are_in_the_summary(tmp_path, monkeypatch):
+    path = _db(tmp_path, monkeypatch)
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO engineers VALUES (?,?,?,?,?,?,?)",
+                 ("Domino Green", "odyssey", "Core Systems", "The Jackrabbit", "Orishis", "Travel 100ly", None))
+    conn.executemany("INSERT INTO personal_upgrades (engineer_name, upgrade) VALUES ('Domino Green', ?)",
+                     [("Greater range",), ("Stability",)])
+    conn.commit()
+    conn.close()
+    assert "Domino Green offers: Greater range, Stability." in qf.get_engineer("Domino Green")["summary"]
+
+
+def test_below_rank_five_it_says_the_higher_grades_need_more_rank(tmp_path, monkeypatch):
+    path = _db(tmp_path, monkeypatch)
+    _play(path, _progress("Marco Qwent", "Unlocked", 3, 52))
+    assert "Their grades above 3 may need more rank with them first." in qf.get_engineer("Marco Qwent")["summary"]
+    _play(path, _progress("Marco Qwent", "Unlocked", 5))
+    assert "more rank" not in qf.get_engineer("Marco Qwent")["summary"]

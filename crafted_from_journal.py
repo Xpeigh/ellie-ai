@@ -1,7 +1,7 @@
 """
 Fill the list of blueprints you have ever crafted from YOUR OWN journals. journal_watcher.py keeps it
-current, but it only reads your latest journal; this reads all of them once. setup.py runs it when the
-list is empty.
+current, but it only reads your latest journal; this reads all of them. setup.py runs it every time, and
+running it again is harmless.
 
     python crafted_from_journal.py                  # your journal folder
     python crafted_from_journal.py "D:\\Journals"    # another folder

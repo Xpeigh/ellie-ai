@@ -552,7 +552,7 @@ def _sheet_engineer(conn, name):
     return next((r for r in rows if wanted & eu.name_keys(r["name"])), None)
 
 
-def _engineer_standing(conn, row):
+def _engineer_standing(conn, row, offers):
     """What get_engineer adds about the commander: stage and rank, the requirement ticks, a summary."""
     engineers, as_of = _journal_engineers(conn)
     fresh = eu.freshness(as_of)
@@ -566,7 +566,8 @@ def _engineer_standing(conn, row):
     if stage != "Unlocked":
         requirements = eu.check_requirements(row["prerequisites"], engineers, _rank_ladders(conn))
         standing["requirements"] = requirements
-    standing["summary"] = eu.standing_summary(row["name"], row["station"], row["system"], status, requirements, fresh["note"])
+    standing["summary"] = eu.standing_summary(row["name"], row["station"], row["system"], status, requirements,
+                                              fresh["note"], offers)
     return standing
 
 
@@ -582,16 +583,20 @@ def get_engineer(name: str) -> dict:
         result = dict(row)
         if row["engineer_type"] == "ship_module":
             unlocks = conn.execute(
-                "SELECT grade, item FROM engineer_unlocks WHERE engineer_name = ? ORDER BY grade",
+                "SELECT grade, item FROM engineer_unlocks WHERE engineer_name = ? ORDER BY grade, item",
                 (row["name"],),
             ).fetchall()
-            result["unlocks_by_grade"] = {u["grade"]: u["item"] for u in unlocks}
+            by_grade = {}
+            for u in unlocks:
+                by_grade.setdefault(u["grade"], []).append(u["item"])
+            result["unlocks_by_grade"] = {grade: ", ".join(items) for grade, items in by_grade.items()}
         else:
             upgrades = conn.execute(
                 "SELECT upgrade FROM personal_upgrades WHERE engineer_name = ?", (row["name"],)
             ).fetchall()
             result["upgrades"] = [u["upgrade"] for u in upgrades]
-        result.update(_engineer_standing(conn, row))
+        offers = eu.offer_sentence(row["name"], result.get("unlocks_by_grade"), result.get("upgrades"))
+        result.update(_engineer_standing(conn, row, offers))
     finally:
         conn.close()
     result["found"] = True

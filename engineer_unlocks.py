@@ -114,8 +114,18 @@ def freshness(as_of):
     return {"as_of": as_of, "stale": stale, "note": note}
 
 
-def standing_summary(name, station, system, status, requirements, note):
-    """The paragraph the model reads back: where the commander stands with one engineer."""
+def offer_sentence(name, by_grade=None, upgrades=None):
+    """What an engineer offers, as a sentence: ship engineers highest grade first."""
+    if by_grade:
+        listed = "; ".join(f"{by_grade[grade]} up to grade {grade}" for grade in sorted(by_grade, reverse=True))
+    else:
+        listed = ", ".join(upgrades or [])
+    return f"{name} offers: {listed}." if listed else ""
+
+
+def standing_summary(name, station, system, status, requirements, note, offers=""):
+    """The paragraph the model reads back: where the commander stands with one engineer. It carries
+    what the engineer offers too, because only the summary is kept for follow-up questions."""
     stage, parts = status["stage"], []
     if stage == "Unlocked":
         rank, progress = status["rank"], status["rank_progress"]
@@ -124,6 +134,8 @@ def standing_summary(name, station, system, status, requirements, note):
             further = f", {progress}% to the next" if rank < 5 and progress is not None else ""
             detail = f" (rank {rank}{further})"
         parts.append(f"You have unlocked {name}{detail}.")
+        if rank is not None and rank < 5:
+            parts.append(f"Their grades above {rank} may need more rank with them first.")
     elif stage == "not met":
         parts.append(f"You haven't met {name} yet.")
     elif stage != "unknown":
@@ -140,6 +152,8 @@ def standing_summary(name, station, system, status, requirements, note):
         parts.append("Ellie can't check: " + "; ".join(unchecked) + ".")
     if stage == "Invited" and any(r["met"] is False for r in requirements):
         parts.append("The sheet and the game disagree: the game has already invited you, so go by the game.")
+    if offers:
+        parts.append(offers)
     if note:
         parts.append(note)
     return " ".join(parts)
