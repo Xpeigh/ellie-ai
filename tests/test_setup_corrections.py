@@ -86,8 +86,8 @@ def test_with_no_cost_data_loaded_it_says_so_and_skips(tmp_path, monkeypatch, ca
 
 def test_main_runs_the_corrections_step_after_the_tables_are_built(monkeypatch):
     order = []
-    for name in ("ensure_live_tables", "check_ollama", "setup_coriolis", "setup_ship_modules", "setup_corrections",
-                 "setup_edsm", "setup_excel", "verify"):
+    for name in ("ensure_live_tables", "setup_craft_history", "check_ollama", "setup_coriolis", "setup_ship_modules",
+                 "setup_corrections", "setup_edsm", "setup_excel", "verify"):
         monkeypatch.setattr(setup_script, name, (lambda n: lambda *a, **k: order.append(n))(name))
     setup_script.main()
     assert order.index("setup_corrections") > order.index("setup_ship_modules")

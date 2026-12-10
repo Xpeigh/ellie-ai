@@ -2,8 +2,9 @@
 First-run setup for Ellie. Checks Ollama, then builds elite-dangerous.db's
 tables from Coriolis (auto-cloned), EDSM (guided manual download -- EDSM
 blocks scripted downloads, see ingest_edsm.py), and an optional Excel
-import. Also makes sure the live-state tables (commander_status,
-materials_inventory, engineer_progress) exist even before
+import. Also fills the list of blueprints you have crafted from your
+journals, and makes sure the live-state tables (commander_status,
+materials_inventory, engineer_progress, crafted_blueprints) exist even before
 journal_watcher.py's first run, so player_state()/get_material_count()/
 distance_to_system() have something to query from the very first launch
 instead of raising "no such table" (query_functions.py's @_needs_setup
@@ -46,7 +47,7 @@ BONSAI_MIN_OLLAMA = (0, 40, 6)
 # table -> which step owns it, for the final readiness report
 STEP_TABLES = {
     "Live state (journal_watcher.py fills these in as you play)": [
-        "commander_status", "materials_inventory", "engineer_progress",
+        "commander_status", "materials_inventory", "engineer_progress", "crafted_blueprints",
     ],
     "Coriolis (blueprint/experimental-effect fallback data)": [
         "coriolis_blueprints", "coriolis_experimental_effects",
@@ -161,7 +162,32 @@ def ensure_live_tables():
     conn.execute("PRAGMA journal_mode=WAL;")
     jw.build_schema(conn)
     conn.close()
-    print("commander_status / materials_inventory / engineer_progress ready.")
+    print("commander_status / materials_inventory / engineer_progress / crafted_blueprints ready.")
+
+
+def setup_craft_history(journal_dir=None):
+    """Which blueprints you have crafted, from all your journals. Only needed while the list is
+    empty: journal_watcher.py adds to it as you play."""
+    _heading("Craft history (from your journals)")
+    existing = _table_count("crafted_blueprints")
+    if existing:
+        print(f"crafted_blueprints already has {existing} blueprints -- the journal watcher keeps it current.")
+        return True
+    sys.path.insert(0, str(SCRIPT_DIR))
+    import crafted_from_journal
+    import journal_watcher as jw
+
+    folder = Path(journal_dir) if journal_dir else jw.JOURNAL_DIR
+    if not folder.is_dir():
+        print(f"No journal folder at {folder} -- skipping. Ellie will rank engineers without your craft history.")
+        return False
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        count = crafted_from_journal.backfill(conn, folder)
+    finally:
+        conn.close()
+    print(f"crafted_blueprints: {count} blueprints found in your journals.")
+    return True
 
 
 def update_coriolis_clone():
@@ -372,6 +398,7 @@ def verify():
 def main():
     print("Ellie setup -- safe to re-run any time; each step skips work that's already done.")
     ensure_live_tables()
+    setup_craft_history()
     check_ollama()
     setup_coriolis()
     setup_ship_modules()
