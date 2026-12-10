@@ -56,3 +56,12 @@ def test_engineer_key_ignores_spelling_noise_and_corrects_the_known_misspellings
     assert bm.engineer_key("Tod 'The Blaster' McQuinn") == bm.engineer_key('Tod "The Blaster" McQuinn')
     assert bm.engineer_key("  elvira   MARTUUK ") == "elviramartuuk"
     assert bm.engineer_key(None) == "" and bm.engineer_key("") == ""
+
+
+def test_the_journal_s_multi_cannon_overcharged_reads_as_coriolis_s_name():
+    assert bm.fitted_blueprint("mc", "Weapon_Overcharged") == "MC_Overcharged"
+    assert bm.fitted_blueprint("mc", "weapon_overcharged") == "MC_Overcharged"
+    assert bm.fitted_blueprint("advmc", "Weapon_Overcharged") == "MC_Overcharged"       # the advanced one too
+    assert bm.fitted_blueprint("pl", "Weapon_Overcharged") == "Weapon_Overcharged"      # only the multi-cannon differs
+    assert bm.fitted_blueprint("mc", "Weapon_Sturdy") == "Weapon_Sturdy"
+    assert bm.fitted_blueprint("mc", None) is None

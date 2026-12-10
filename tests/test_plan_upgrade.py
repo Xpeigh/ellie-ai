@@ -441,3 +441,11 @@ def test_every_coriolis_blueprint_can_be_planned_to_every_grade(coriolis_db):
         conn.close()
     assert checked > 800
     assert failures == []
+
+
+def test_a_multi_cannon_on_the_journal_s_blueprint_name_starts_from_its_fitted_grade(coriolis_db):
+    _fit(coriolis_db, "MediumHardpoint1", "hpt_multicannon_gimbal_medium", "Weapon_Overcharged", 3)
+    r = qf.plan_upgrade("Multi-cannon", "Overcharged", 5)
+    assert r["found"] is True
+    assert (r["from_grade"], r["start_source"]) == (3, "fitted module")
+    assert [s["grade"] for s in r["steps"]] == [4, 5]

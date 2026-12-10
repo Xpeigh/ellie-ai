@@ -20,7 +20,7 @@ from pathlib import Path
 
 import engineer_unlocks as eu
 from blueprint_mapping import (BLUEPRINT_ALIASES, ENGINEER_ALIASES, GENERIC_EXTRA_WORDS, GROUP_SYNONYMS,
-                               clean_material_name, engineer_key, name_tokens, squash)
+                               clean_material_name, engineer_key, fitted_blueprint, name_tokens, squash)
 from engineering_rolls import load_rolls, rolls_for
 from loadout_calc import compute_jump_range, compute_current_jump_range, apply_blueprint_delta
 
@@ -847,7 +847,7 @@ def _start_grade(conn, groups, fdname, stated):
         armour = " OR m.slot = 'Armour'" if "bh" in groups else ""
         try:
             fitted = conn.execute(
-                "SELECT m.slot, m.engineering_blueprint, m.engineering_level FROM current_loadout_modules m "
+                "SELECT m.slot, m.engineering_blueprint, m.engineering_level, s.grp FROM current_loadout_modules m "
                 f"LEFT JOIN module_stats s ON s.symbol = lower(m.item) WHERE s.grp IN ({_in_marks(groups)}){armour} ORDER BY m.slot", groups).fetchall()
         except sqlite3.OperationalError as e:
             if "no such table" not in str(e):
@@ -860,7 +860,8 @@ def _start_grade(conn, groups, fdname, stated):
         return 0, "from scratch", (f"You have {len(fitted)} of these fitted ({slots}), so this starts from an unengineered module. "
                                    "Say 'from grade N' for the one you mean.")
     row = fitted[0]
-    if row["engineering_blueprint"] and row["engineering_blueprint"].lower() == fdname.lower():
+    carried = fitted_blueprint(row["grp"], row["engineering_blueprint"])
+    if carried and carried.lower() == fdname.lower():
         return int(row["engineering_level"] or 0), "fitted module", None
     if row["engineering_blueprint"]:
         return 0, "from scratch", "Your fitted one carries a different modification; a new one replaces it, so this starts from grade 1."

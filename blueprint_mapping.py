@@ -47,6 +47,17 @@ BLUEPRINT_ALIASES = {
 }
 
 
+# The journal's name for a fitted blueprint where Coriolis lists it under another one, which differs
+# per module group: (group, journal name in lower case) -> Coriolis fdname.
+FITTED_BLUEPRINT_ALIASES = {("mc", "weapon_overcharged"): "MC_Overcharged",
+                            ("advmc", "weapon_overcharged"): "MC_Overcharged"}
+
+
+def fitted_blueprint(grp, name):
+    """Coriolis's name for the blueprint the journal calls `name` on a module of group `grp`."""
+    return FITTED_BLUEPRINT_ALIASES.get((grp, (name or "").lower()), name)
+
+
 def squash(text):
     """Lower case, letters and digits only: 'Multi-cannon' and 'multi cannon' compare equal."""
     return re.sub(r"[\W_]+", "", (text or "").lower())
