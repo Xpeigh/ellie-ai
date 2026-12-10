@@ -1080,6 +1080,22 @@ def _craft_groups(conn, wanted):
             or _resolve_module_groups(conn, wanted))
 
 
+def is_module_name(text):
+    """True when `text` by itself is a module's name, as craft_options understands it. Anything under
+    three letters is not: the two-letter group codes would catch words like "am"."""
+    if len(squash(text)) < 3:
+        return False
+    conn = _connect()
+    try:
+        return bool(_craft_groups(conn, text))
+    except sqlite3.OperationalError as e:          # not set up yet: the tools themselves say so
+        if "no such table" not in str(e):
+            raise
+        return False
+    finally:
+        conn.close()
+
+
 def _fitted_modules(conn):
     """The fitted modules that belong to a module group, in slot order, each with its engineering
     (blueprint under Coriolis's name, grade, quality, effect). Armour has no module_stats row, so its

@@ -15,7 +15,7 @@ given model picks the right tool and fills in arguments is model-dependent
 granite4.1:3b, the earlier choice (see plan.md), remains the tested
 alternative.
 
-Three things here exist because of how small local models behave:
+Four things here exist because of how small local models behave:
   - a context window big enough for the tool schemas plus a real answer
     (Ollama's own default, 4,096 tokens, silently truncates the prompt), with
     the oldest finished turns dropped before the prompt would overflow it;
@@ -23,14 +23,19 @@ Three things here exist because of how small local models behave:
     figure from an earlier reply (fuel, cargo, location) is never presented as
     current and the history doesn't fill the window;
   - thinking off by default, and a retry plus a fixed apology when the model
-    returns nothing.
+    returns nothing;
+  - a reply that only names a module, right after talk about crafting, is looked
+    up and answered in code, because the model tended to skip the lookup and make
+    an answer up.
 """
 import json
 import os
+import sqlite3
 import sys
 
 from ollama import chat
 
+import craft_followup
 import query_functions as qf
 
 DEFAULT_MODEL = "bonsai-2:4b"
@@ -389,10 +394,61 @@ def _compact_tool_results(history, produced):
                 break
 
 
+OVERVIEW_QUESTION = "which module do you want to hear about"
+
+
+def _talking_about_crafting(history):
+    """True when Ellie's latest answer was about what can be crafted: she looked it up for that
+    answer, or the answer asks which module to hear about."""
+    for message in reversed(history):
+        role = _role(message)
+        if role == "user":
+            return False
+        if role == "tool" and message["tool_name"] == "craft_options":
+            return True
+        if role == "assistant":
+            said = message.get("content") if isinstance(message, dict) else message.content
+            if OVERVIEW_QUESTION in (said or "").lower():
+                return True
+    return False
+
+
+def _craft_follow_up(user_message, history):
+    """If Ellie was just talking about crafting and this reply only names a module, look that module
+    up here, without the model, and answer with the prepared summary word for word. The turn is added
+    to the history the way a model's own lookup would be. None for anything else."""
+    if not _talking_about_crafting(history):
+        return None
+    try:
+        module = craft_followup.module_asked_about(user_message)
+    except sqlite3.Error:
+        return None                      # the model path reports a broken database without crashing
+    if module is None:
+        return None
+    arguments = {"module_name": module}
+    result = call_tool("craft_options", arguments)
+    said = result.get("summary")
+    if not said:
+        if not result.get("reason"):
+            return None
+        said = f"{module[0].upper()}{module[1:]}: {result['reason']}"
+    history.extend([
+        {"role": "user", "content": user_message},
+        {"role": "assistant", "content": "",
+         "tool_calls": [{"function": {"name": "craft_options", "arguments": arguments}}]},
+        {"role": "tool", "tool_name": "craft_options", "content": STALE_PREFIX + _compact_text(result)},
+        {"role": "assistant", "content": said},
+    ])
+    return said
+
+
 def ask_ellie(user_message, history):
     """history is a list of message dicts starting with the system
     prompt; mutated and returned so a caller can keep a conversation
     going across calls."""
+    said = _craft_follow_up(user_message, history)
+    if said is not None:
+        return said, history
     history.append({"role": "user", "content": user_message})
     current_question = history[-1]
     produced = []          # (tool message, result) for this turn, compacted when it ends

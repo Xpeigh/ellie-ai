@@ -26,6 +26,10 @@ The tools: `get_blueprint`, `get_experimental_effect`, `missing_materials`, `pla
 and engineer progress are read from the game's own journal files, so nothing is sent anywhere and no
 account is needed.
 
+One thing skips the model altogether. Right after Ellie has told you what you can craft, a reply that only
+names a module ("the armour", "what about my shields?") is looked up in code and answered word for word,
+because the small model tended to skip that lookup and make an answer up.
+
 ## Requirements
 
 - Windows (the journal location is currently hardcoded to `Saved Games\Frontier Developments\Elite Dangerous`)
