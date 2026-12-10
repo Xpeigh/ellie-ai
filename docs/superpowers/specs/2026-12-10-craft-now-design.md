@@ -163,3 +163,19 @@ After the merge the owner restarts the watcher (or the chat window) so the fixes
 - A module already carrying an effect is not offered a different one.
 - Where the spreadsheet and Coriolis disagree on a cost (12 rows), the spreadsheet still wins, as everywhere else in Ellie.
 - Fixing the four faults is part of this work rather than a separate change.
+
+## 11. Results (2026-12-10)
+
+`bonsai-2:4b`, 5 trials per question, the branch against an untouched copy of `main` on the same day.
+
+| Questions | With `craft_options` | `main` |
+|---|---|---|
+| New: "what can I craft now?" (6) | 29/30 | 10/30 |
+| Existing: blueprints and data (20) | 92/100 | 93/100 |
+| Existing: upgrade planning (6) | 29/30 | 27/30 |
+| Existing: engineer unlocks (6) | 30/30 | 29/30 |
+| **Existing, total** | **151/160** | **149/160** |
+
+Each new question passed at least 4 of 5 ("what can I do to my thrusters?" once asked back instead of calling the tool). `main` passes only the two new questions that older tools cover. One trial of "grade 5 Heavy Duty on a shield booster" went to the new tool.
+
+Real-data check, on a copy of the owner's database: the overview matches finding F2 (armour ready, experimental effects open on the power plant and pulse laser, thrusters blocked at grade 4), in 1,982 characters of JSON. The armour cost and roll count and the engineers' status agree with `get_blueprint` and the journal. All nine mutation checks were caught.
