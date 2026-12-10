@@ -18,6 +18,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+import engineer_unlocks as eu
 from blueprint_mapping import (BLUEPRINT_ALIASES, ENGINEER_ALIASES, GENERIC_EXTRA_WORDS, GROUP_SYNONYMS,
                                clean_material_name, engineer_key, name_tokens, squash)
 from engineering_rolls import load_rolls, rolls_for
@@ -519,14 +520,62 @@ def missing_materials(module_name: str, upgrade_name: str, grade: int) -> dict:
     return {**shared, "have_everything": have_enough, "missing": missing, "summary": summary}
 
 
+def _has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def _journal_engineers(conn):
+    """(engineers, as_of) from the journal: {} and None when the watcher has never created the table."""
+    if not _has_table(conn, "engineer_progress"):
+        return {}, None
+    as_of = conn.execute("SELECT MAX(last_updated) FROM engineer_progress").fetchone()[0]
+    return _commander_engineers(conn), as_of
+
+
+def _rank_ladders(conn):
+    """Each rank ladder a requirement line can name, with the commander's rank on it (None if unknown)."""
+    row = conn.execute("SELECT * FROM commander_status WHERE id = 1").fetchone() if _has_table(conn, "commander_status") else None
+    mine = lambda column: row[column] if row else None
+    return {"combat": (COMBAT_RANKS, mine("combat_rank")), "trader": (TRADE_RANKS, mine("trade_rank")),
+            "explorer": (EXPLORE_RANKS, mine("explore_rank")), "imperial navy": (EMPIRE_RANKS, mine("empire_rank")),
+            "federal navy": (FEDERATION_RANKS, mine("federation_rank"))}
+
+
+def _sheet_engineer(conn, name):
+    """The sheet's row for an engineer: the exact name first, then any spelling of it."""
+    rows = conn.execute("SELECT * FROM engineers").fetchall()
+    typed = (name or "").strip().lower()
+    exact = next((r for r in rows if r["name"].lower() == typed), None)
+    if exact:
+        return exact
+    wanted = eu.name_keys(name)
+    return next((r for r in rows if wanted & eu.name_keys(r["name"])), None)
+
+
+def _engineer_standing(conn, row):
+    """What get_engineer adds about the commander: stage and rank, the requirement ticks, a summary."""
+    engineers, as_of = _journal_engineers(conn)
+    fresh = eu.freshness(as_of)
+    mine = eu.find_engineer(engineers, row["name"])
+    stage = ((mine and mine["stage"]) or "not met") if engineers else "unknown"
+    status = {"stage": stage, "rank": mine["rank"] if mine else None,
+              "rank_progress": mine["rank_progress"] if mine else None,
+              "as_of": fresh["as_of"], "stale": fresh["stale"]}
+    standing = {"your_status": status}
+    requirements = None
+    if stage != "Unlocked":
+        requirements = eu.check_requirements(row["prerequisites"], engineers, _rank_ladders(conn))
+        standing["requirements"] = requirements
+    standing["summary"] = eu.standing_summary(row["name"], row["station"], row["system"], status, requirements, fresh["note"])
+    return standing
+
+
 @_needs_setup
 def get_engineer(name: str) -> dict:
-    """An engineer's location, prerequisites, and what they unlock."""
+    """An engineer's location, prerequisites, what they unlock, and where the commander stands with them."""
     conn = _connect()
     try:
-        row = conn.execute(
-            "SELECT * FROM engineers WHERE lower(name) = lower(?)", (name,)
-        ).fetchone()
+        row = _sheet_engineer(conn, name)
         if not row:
             return {"found": False, "name": name}
 
@@ -542,6 +591,7 @@ def get_engineer(name: str) -> dict:
                 "SELECT upgrade FROM personal_upgrades WHERE engineer_name = ?", (row["name"],)
             ).fetchall()
             result["upgrades"] = [u["upgrade"] for u in upgrades]
+        result.update(_engineer_standing(conn, row))
     finally:
         conn.close()
     result["found"] = True
@@ -665,9 +715,13 @@ def _held_count(conn, name):
 
 
 def _commander_engineers(conn):
-    """{engineer_key: {"name", "stage", "rank"}} from the journal-fed engineer_progress table ({} when empty)."""
-    return {engineer_key(r["engineer_name"]): {"name": r["engineer_name"], "stage": r["rank_stage"], "rank": r["rank_value"]}
-            for r in conn.execute("SELECT engineer_name, rank_stage, rank_value FROM engineer_progress")}
+    """{engineer_key: {"name", "stage", "rank", "rank_progress"}} from the journal-fed engineer_progress
+    table ({} when empty). A database from before rank_progress was stored reads it as unknown."""
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(engineer_progress)")}
+    progress = "rank_progress" if "rank_progress" in columns else "NULL AS rank_progress"
+    return {engineer_key(r["engineer_name"]): {"name": r["engineer_name"], "stage": r["rank_stage"],
+                                               "rank": r["rank_value"], "rank_progress": r["rank_progress"]}
+            for r in conn.execute(f"SELECT engineer_name, rank_stage, rank_value, {progress} FROM engineer_progress")}
 
 
 def _engineers_offering(conn, groups, fdname, grade):
