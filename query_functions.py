@@ -1060,12 +1060,11 @@ _CRAFT_LABELS = {
     "bsg": "bi-weave shield generator", "psg": "prismatic shield generator",
 }
 _WHOLE_SHIP_WORDS = frozenset({"", "ship", "myship", "currentship", "thisship", "all", "everything", "anything", "any"})
-# Words that mean a family of module groups, or a name Ellie uses that Coriolis's names don't
-# resolve. Singular; a plural is looked up without its "s".
+# Words that, asked of this tool, mean a family of module groups. Singular; a plural is looked up
+# without its "s".
 _CRAFT_FAMILIES = {
     "shield": ["bsg", "psg", "sg"], "shieldgenerator": ["bsg", "psg", "sg"],
-    "multicannon": ["mc", "advmc"], "advancedmulticannon": ["advmc"],
-    "missilerack": ["mr", "amr"], "advancedmissilerack": ["amr"],
+    "multicannon": ["mc", "advmc"], "missilerack": ["mr", "amr"],
 }
 _RUN_WATCHER = "run `python journal_watcher.py` once (the game doesn't need to be running)."
 

@@ -46,8 +46,9 @@ def test_a_preset_that_is_fitted_offers_nothing_but_the_switches():
     assert cr.graded_candidates("Preset", 5, 1.0, OFFERED) == [("Dirty", 1, "switch"), ("Strong", 1, "switch")]
 
 
-def test_a_fitted_module_with_no_grade_recorded_does_not_raise():
-    assert [c for c in cr.graded_candidates("Dirty", None, None, OFFERED) if c[2] != "switch"] == [("Dirty", 1, "next")]
+@pytest.mark.parametrize("grade, quality", [(None, None), (None, 0.5), (0, 0.0)])
+def test_with_no_grade_recorded_no_next_step_is_guessed(grade, quality):
+    assert [c for c in cr.graded_candidates("Dirty", grade, quality, OFFERED) if c[2] != "switch"] == []
 
 
 @pytest.mark.parametrize("names, text", [

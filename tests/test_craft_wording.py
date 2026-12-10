@@ -317,6 +317,17 @@ def test_identical_modules_are_them_not_it():
     assert cr.module_report([unknown])["summary"].endswith("and Ellie has no cost recorded for their next step.")
 
 
+def test_past_three_modules_the_one_with_something_to_do_is_not_left_out():
+    boosters = [unit("shield booster", f"TinyHardpoint{n}", ("Heavy duty", 5, "e")) for n in (1, 2, 3)]
+    boosters.append(unit("shield booster", "TinyHardpoint4", upgrades=[up("Heavy duty", 1, "new")]))
+    report = cr.module_report(boosters)
+    said = sentences(report["summary"])
+    assert [s.split(":")[0] for s in said] == [f"Your shield booster in utility mount {n}" for n in (1, 2, 4)]
+    assert "you can start Heavy duty" in said[-1] and said[-1].endswith("; and 1 more.")
+    assert report["more_modules"] == 1
+    assert numbers_are_all_in_the_data(report)
+
+
 def test_no_summary_runs_past_three_sentences():
     full = unit("power plant", "PowerPlant", ("Low emissions", 4, None), upgrades=[up("Low emissions", 5, "next")],
                 effects=[fx("Monstered")], switches=[up("Armoured", 1, "switch")])

@@ -193,10 +193,14 @@ def test_the_next_grade_waits_for_quality_and_finishing_is_offered_when_it_is_bl
 
 
 # Review focus: a Loadout can leave a grade or quality out.
-def test_a_fitted_blueprint_with_no_grade_or_quality_does_not_raise(ship):
-    _fit(ship, "PowerPlant", PLANT, "PowerPlant_Stealth", None, quality=None)
+@pytest.mark.parametrize("quality", [None, 0.5])
+def test_a_fitted_blueprint_with_no_grade_says_so_and_guesses_nothing(ship, quality):
+    _fit(ship, "PowerPlant", PLANT, "PowerPlant_Stealth", None, quality=quality)
     assert qf.craft_options()["found"] is True
-    assert qf.craft_options("power plant")["found"] is True
+    summary = qf.craft_options("power plant")["summary"]
+    assert summary.startswith(
+        "Your power plant: Low emissions, grade not recorded, so Ellie can't say what its next step is.")
+    assert "grade 0" not in summary and "fully upgraded" not in summary
 
 
 # Review focus: a ship an engineer can do nothing with.
@@ -272,3 +276,15 @@ def test_with_the_next_grade_ready_finishing_this_one_is_not_offered(ship):
     _meet(ship, "Professor Palin")
     result = qf.craft_options("thrusters")
     assert [(e["what"], e["grade"]) for e in result["ready"]] == [("Dirty", 4)]
+
+
+def test_every_name_ellie_calls_a_module_by_works_in_the_other_tools(coriolis_db):
+    conn = qf._connect()
+    try:
+        groups = [r[0] for r in conn.execute("SELECT grp FROM module_blueprints UNION SELECT grp FROM module_specials")]
+        lost = [(grp, name) for grp in groups for name in (qf._craft_label(conn, grp), qf._craft_label(conn, grp) + "s")
+                if grp not in qf._resolve_module_groups(conn, name)]
+    finally:
+        conn.close()
+    assert lost == []
+

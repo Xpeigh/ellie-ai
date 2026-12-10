@@ -36,6 +36,7 @@ GROUP_SYNONYMS = {
     "fsdi": "fi",
     "wake scanner": "ws",
     "prismatic shield generator": "psg",
+    "advanced multi-cannon": "advmc", "advanced missile rack": "amr",
 }
 
 # In-game blueprint names that share no words with Coriolis's own name for the

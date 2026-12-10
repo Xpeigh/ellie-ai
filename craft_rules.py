@@ -36,9 +36,10 @@ def graded_candidates(fitted, grade, quality, offered):
     starts = sorted(name for name, grades in offered.items() if 1 in grades)
     if not fitted:
         return [(name, 1, "new") for name in starts]
-    grade = grade or 0
     quality = 1.0 if quality is None else quality
-    grades = offered.get(fitted, set())
+    # without a recorded grade there is no telling what comes next, so only switches are offered
+    grades = offered.get(fitted, set()) if grade else set()
+    grade = grade or 0
     found = []
     if quality >= NEXT_GRADE_QUALITY and grade + 1 in grades:
         found.append((fitted, grade + 1, "next"))
@@ -401,6 +402,8 @@ def _carries(fitted):
     if not fitted:
         return "not engineered"
     effect = f" with {fitted['effect']}" if fitted["effect"] else ""
+    if not fitted["grade"]:
+        return f"{fitted['upgrade']}{effect}, grade not recorded"
     return f"{fitted['upgrade']} grade {fitted['grade']}{effect}"
 
 
@@ -412,8 +415,10 @@ def _step_sentence(u, report):
     head += _carries(fitted)
     if not fitted["recognised"]:
         return f"{head}, which Ellie has no upgrade data for."
+    whose = "their" if len(u["slots"]) > 1 else "its"
+    if not fitted["grade"]:
+        return f"{head}, so Ellie can't say what {whose} next step is."
     if not u["upgrades"]:
-        whose = "their" if len(u["slots"]) > 1 else "its"
         done = ", which is fully upgraded" if fitted["finished"] else f", and Ellie has no cost recorded for {whose} next step"
         return f"{head}{done}."
     first = u["upgrades"][0]                                      # the next grade, or else finishing this one
@@ -466,6 +471,14 @@ def _one_of_several(u, report):
     return sentence
 
 
+def _which_to_describe(units):
+    """At most three of them, in slot order. Past three, any with something to craft now are picked
+    first, so that none of those hides behind "and N more"."""
+    can_now = [u for u in units if _with_status(u["upgrades"], "ready") or _with_status(u["effects"], "ready")]
+    picked = (can_now + [u for u in units if u not in can_now])[:NAMES_SHOWN]
+    return [u for u in units if u in picked]
+
+
 def module_report(units):
     """The detail for the module asked about. One unit gets up to three sentences (upgrade, effects,
     switches); several units in different states get one sentence each, at most three."""
@@ -480,8 +493,9 @@ def module_report(units):
     if len(units) == 1:
         said = [_step_sentence(units[0], report), _effect_sentence(units[0], report), _switch_sentence(units[0], report)]
     else:
-        said = [_one_of_several(u, report) for u in units[:NAMES_SHOWN]]
-        left = _modules(units[NAMES_SHOWN:])
+        shown = _which_to_describe(units)
+        said = [_one_of_several(u, report) for u in shown]
+        left = _modules([u for u in units if u not in shown])
         if left:
             report["more_modules"] = left
             said[-1] = f"{said[-1][:-1]}; and {left} more."
