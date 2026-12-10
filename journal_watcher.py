@@ -441,10 +441,14 @@ def process_event(conn, event):
         )
     elif etype == "MaterialTrade":
         paid, received = event.get("Paid") or {}, event.get("Received") or {}
+        # Material is the journal's key ('encryptionarchives'); Material_Localised is the name the
+        # game shows, which is what a commander asks for and what the blueprint costs are written in.
         if paid:
-            adjust_material(conn, paid.get("Material"), paid.get("Category"), paid.get("Material"), -paid.get("Quantity", 0))
+            adjust_material(conn, paid.get("Material"), paid.get("Category"),
+                            paid.get("Material_Localised") or paid.get("Material"), -paid.get("Quantity", 0))
         if received:
-            adjust_material(conn, received.get("Material"), received.get("Category"), received.get("Material"), received.get("Quantity", 0))
+            adjust_material(conn, received.get("Material"), received.get("Category"),
+                            received.get("Material_Localised") or received.get("Material"), received.get("Quantity", 0))
     elif etype == "EngineerCraft":
         # NOT VERIFIED against a real file -- Ingredients items may or may not
         # carry a Category; passing None falls back to whatever category we
