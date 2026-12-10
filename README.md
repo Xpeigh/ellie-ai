@@ -11,7 +11,12 @@ your machine through [Ollama](https://ollama.com).
 ## How it works
 
 Ellie never answers a number from the model's memory. Small local models get specifics wrong, so the
-model only does two things: pick one of a handful of read-only functions, and phrase what comes back.
+model's main job is to pick which of a handful of read-only functions answers your question. What the
+function finds is shown to you word for word, as written by the code, not retold by the model.
+
+The model still writes the reply itself when there is nothing ready to show: a lookup that found nothing
+or needs you to choose, questions about your commander's status or what is fitted to your ship, and
+anything that needs no lookup, such as a greeting. Treat figures in those replies with more care.
 
 ```
 Elite journal ──► journal_watcher.py ─┐

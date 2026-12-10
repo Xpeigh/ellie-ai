@@ -1484,6 +1484,20 @@ def _module_fields(item, stats_row):
     return fields
 
 
+def module_words(symbol):
+    """'8A Frame Shift Drive' for a module's symbol. One with no name of its own is called by its kind
+    ('0E Wake Scanner'); the symbol itself comes back only when Ellie has no data on it at all."""
+    conn = _connect()
+    try:
+        stats = conn.execute("SELECT * FROM module_stats WHERE symbol = ?", (symbol.lower(),)).fetchone()
+        fields = _module_fields(symbol, stats)
+        if stats is not None and fields["module"].lower() == symbol.lower():
+            fields["module"] = _craft_label(conn, stats["grp"]).title()
+    finally:
+        conn.close()
+    return f"{fields.get('class', '')}{fields.get('rating', '')} {fields['module']}".strip()
+
+
 def _lookup_display_name(conn, sql, key):
     """A display name from one of the Coriolis tables, or None -- also when the
     table isn't there (a database set up without that step)."""

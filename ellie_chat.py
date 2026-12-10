@@ -15,7 +15,7 @@ given model picks the right tool and fills in arguments is model-dependent
 granite4.1:3b, the earlier choice (see plan.md), remains the tested
 alternative.
 
-Four things here exist because of how small local models behave:
+Five things here exist because of how small local models behave:
   - a context window big enough for the tool schemas plus a real answer
     (Ollama's own default, 4,096 tokens, silently truncates the prompt), with
     the oldest finished turns dropped before the prompt would overflow it;
@@ -26,7 +26,9 @@ Four things here exist because of how small local models behave:
     returns nothing;
   - a reply that only names a module, right after talk about crafting, is looked
     up and answered in code, because the model tended to skip the lookup and make
-    an answer up.
+    an answer up;
+  - what a tool found is shown in the tool's own words (spoken_answers.py),
+    because the model tended to get figures wrong when retelling them.
 """
 import json
 import os
@@ -37,6 +39,7 @@ from ollama import chat
 
 import craft_followup
 import query_functions as qf
+import spoken_answers
 
 DEFAULT_MODEL = "bonsai-2:4b"
 
@@ -442,6 +445,15 @@ def _craft_follow_up(user_message, history):
     return said
 
 
+def _say_what_was_looked_up(question, rounds, history):
+    """The looked-up answer as written, added to the history as Ellie's reply, so the model sees what
+    the commander saw. None when the model has to put the result into words itself."""
+    said = spoken_answers.answer(question, rounds)
+    if said is not None:
+        history.append({"role": "assistant", "content": said})
+    return said
+
+
 def ask_ellie(user_message, history):
     """history is a list of message dicts starting with the system
     prompt; mutated and returned so a caller can keep a conversation
@@ -452,12 +464,18 @@ def ask_ellie(user_message, history):
     history.append({"role": "user", "content": user_message})
     current_question = history[-1]
     produced = []          # (tool message, result) for this turn, compacted when it ends
+    rounds = []            # per reply that looked something up, its (tool name, result) pairs
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
             _trim_history(history)
             response = _chat(history)
             msg = response.message
+            if not msg.tool_calls:
+                # the model is done looking; if the results speak for themselves, its retelling is dropped
+                said = _say_what_was_looked_up(user_message, rounds, history)
+                if said is not None:
+                    return said, history
             if not msg.tool_calls and (_is_empty(msg.content) or getattr(response, "done_reason", None) == "length"):
                 # nothing usable (or cut off): one more try with only the
                 # system message and this question, then a fixed apology
@@ -472,12 +490,17 @@ def ask_ellie(user_message, history):
             if not msg.tool_calls:
                 return msg.content, history
 
+            rounds.append([])
             for call in msg.tool_calls:
                 result = call_tool(call.function.name, call.function.arguments)
                 tool_message = {"role": "tool", "tool_name": call.function.name, "content": json.dumps(result)}
                 history.append(tool_message)
                 produced.append((tool_message, result))
+                rounds[-1].append((call.function.name, result))
 
+        said = _say_what_was_looked_up(user_message, rounds, history)
+        if said is not None:
+            return said, history
         return "Sorry, I got stuck trying to answer that -- too many tool calls in a row.", history
     finally:
         _compact_tool_results(history, produced)

@@ -297,11 +297,11 @@ def test_user_and_assistant_messages_stay_and_a_second_turn_runs(monkeypatch):
     monkeypatch.setattr(ec, "chat", fake)
     monkeypatch.setattr(ec, "call_tool", lambda name, args: {"found": True, "summary": "S1."})
     reply, history = ec.ask_ellie("first question", fresh_history())
-    assert reply == "First answer."
+    assert reply == "S1."                          # the tool's own words, not the model's retelling
     reply, history = ec.ask_ellie("and with grade 5 instead?", history)
     assert reply == "Second answer."
     contents = [m["content"] if isinstance(m, dict) else m.content for m in history]
-    assert contents.count("first question") == 1 and "First answer." in contents and "Second answer." in contents
+    assert contents.count("first question") == 1 and "S1." in contents and "Second answer." in contents
     # the second turn's model call saw the compacted first-turn result, summary included
     assert PREFIX + "S1." in [m["content"] for m in fake.calls[2]["messages"] if isinstance(m, dict) and m["role"] == "tool"]
 
@@ -319,20 +319,20 @@ def test_each_turns_results_are_compacted_when_that_turn_ends(monkeypatch):
 def test_results_are_compacted_even_when_the_turn_ends_in_the_fallback(monkeypatch):
     fake = FakeChat(tool_call(ship_name="A"), answer(""), answer(""))
     monkeypatch.setattr(ec, "chat", fake)
-    monkeypatch.setattr(ec, "call_tool", lambda name, args: {"summary": "KEPT"})
+    monkeypatch.setattr(ec, "call_tool", lambda name, args: {"found": False})
     reply, history = ec.ask_ellie("q", fresh_history())
     assert reply == FALLBACK
-    assert [m["content"] for m in history if isinstance(m, dict) and m["role"] == "tool"] == [PREFIX + "KEPT"]
+    assert [m["content"] for m in history if isinstance(m, dict) and m["role"] == "tool"] == [PREFIX + '{"found": false}']
 
 
 def test_results_are_compacted_when_the_model_loops_on_tool_calls(monkeypatch):
     fake = FakeChat(*[tool_call(ship_name="A") for _ in range(ec.MAX_TOOL_ROUNDS)])
     monkeypatch.setattr(ec, "chat", fake)
-    monkeypatch.setattr(ec, "call_tool", lambda name, args: {"summary": "LOOP"})
+    monkeypatch.setattr(ec, "call_tool", lambda name, args: {"found": False})
     reply, history = ec.ask_ellie("q", fresh_history())
     assert reply.startswith("Sorry, I got stuck")
     tools = [m["content"] for m in history if isinstance(m, dict) and m["role"] == "tool"]
-    assert tools == [PREFIX + "LOOP"] * ec.MAX_TOOL_ROUNDS
+    assert tools == [PREFIX + '{"found": false}'] * ec.MAX_TOOL_ROUNDS
 
 
 # --- B6: the default model ----------------------------------------------------------------------------
