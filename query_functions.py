@@ -1046,6 +1046,189 @@ def plan_upgrade(module_name: str, upgrade_name: str, target_grade: int, from_gr
         conn.close()
 
 
+# ---------------------------------------------------------------------------
+# "What can I craft now?": the fitted ship against the materials held and the engineers unlocked.
+# The rules and the wording are in craft_rules.py; this reads the tables.
+# ---------------------------------------------------------------------------
+
+# What a module group is called in an answer, where the names built from Coriolis's files read badly
+# (or, for armour, do not exist).
+_CRAFT_LABELS = {
+    "bh": "armour", "am": "auto field-maintenance unit", "cc": "collector limpet controller",
+    "fx": "fuel transfer limpet controller", "pc": "prospector limpet controller", "ws": "wake scanner",
+    "mc": "multi-cannon", "advmc": "advanced multi-cannon", "amr": "advanced missile rack",
+    "bsg": "bi-weave shield generator", "psg": "prismatic shield generator",
+}
+_WHOLE_SHIP_WORDS = frozenset({"", "ship", "myship", "currentship", "thisship", "all", "everything", "anything", "any"})
+# Words that mean a family of module groups, or a name Ellie uses that Coriolis's names don't
+# resolve. Singular; a plural is looked up without its "s".
+_CRAFT_FAMILIES = {
+    "shield": ["bsg", "psg", "sg"], "shieldgenerator": ["bsg", "psg", "sg"],
+    "multicannon": ["mc", "advmc"], "advancedmulticannon": ["advmc"],
+    "missilerack": ["mr", "amr"], "advancedmissilerack": ["amr"],
+}
+_RUN_WATCHER = "run `python journal_watcher.py` once (the game doesn't need to be running)."
+
+
+def _craft_label(conn, grp):
+    return _CRAFT_LABELS.get(grp) or _group_label(conn, grp).lower()
+
+
+def _craft_groups(conn, wanted):
+    """The module groups the commander means by `wanted`."""
+    key = squash(wanted)
+    return (_CRAFT_FAMILIES.get(key) or _CRAFT_FAMILIES.get(key.removesuffix("s"))
+            or _resolve_module_groups(conn, wanted))
+
+
+def _fitted_modules(conn):
+    """The fitted modules that belong to a module group, in slot order, each with its engineering
+    (blueprint under Coriolis's name, grade, quality, effect). Armour has no module_stats row, so its
+    slot says what it is; cosmetics and unknown symbols have no group and are left out."""
+    rows = conn.execute(
+        "SELECT m.slot, m.engineering_blueprint, m.engineering_level, m.engineering_quality, "
+        "m.engineering_experimental, s.grp FROM current_loadout_modules m "
+        "LEFT JOIN module_stats s ON s.symbol = lower(m.item)").fetchall()
+    fitted = []
+    for r in rows:
+        grp = "bh" if r["slot"] == "Armour" else r["grp"]
+        if grp:
+            engineering = (fitted_blueprint(grp, r["engineering_blueprint"]), r["engineering_level"],
+                           r["engineering_quality"], r["engineering_experimental"])
+            fitted.append({"slot": r["slot"], "grp": grp, "engineering": engineering})
+    return sorted(fitted, key=lambda m: cr.slot_order(m["slot"]))
+
+
+def _group_craft_data(conn, grp):
+    """What a module group can take: its blueprints, the grades some engineer offers for each (a
+    preset nobody offers has none), their names, and its experimental effects."""
+    listed = [r["fdname"] for r in conn.execute("SELECT fdname FROM module_blueprints WHERE grp = ?", (grp,))]
+    offered = {}
+    for r in conn.execute("SELECT fdname, grade FROM blueprint_engineers WHERE grp = ?", (grp,)):
+        if r["fdname"] in listed:
+            offered.setdefault(r["fdname"], set()).add(r["grade"])
+    names = {r["fdname"]: r["upgrade_name"] for r in conn.execute(
+        f"SELECT DISTINCT fdname, upgrade_name FROM coriolis_blueprints WHERE fdname IN ({_in_marks(listed)})", listed)} if listed else {}
+    effects = [r["edname"] for r in conn.execute("SELECT DISTINCT edname FROM module_specials WHERE grp = ? ORDER BY edname", (grp,))]
+    return {"listed": listed, "offered": offered, "names": names, "effects": effects}
+
+
+def _held_amounts(conn, materials):
+    held = {}
+    for name in materials:
+        row = _held_count(conn, name)
+        held[name] = row["count"] if row else 0
+    return held
+
+
+def _open_effects(conn, label, grp, fdname, grade, ednames):
+    """The experimental effects a module without one could take, leaving out any with no recorded cost.
+    No table says who applies which, so the engineers are those who offer its blueprint at the grade it
+    is at (every application in the commander's journal was by one of them)."""
+    offers = _engineers_offering(conn, [grp], fdname, grade)
+    found, seen = [], set()
+    for edname in ednames if offers else []:
+        special = _special_cost(conn, edname)
+        if special is None or special["name"] in seen:
+            continue
+        seen.add(special["name"])
+        sheet = _sheet_effect(conn, label, [grp], special["name"])
+        materials = _split_materials(sheet["materials_json"])[0] if sheet is not None else special["materials"]
+        where = cr.assess(materials, _held_amounts(conn, materials), offers, grade)
+        if where:
+            found.append({"effect": special["name"], **where})
+    return found
+
+
+def _craft_unit(conn, grp, slots, engineering, data):
+    """One craft_rules unit: what these identical modules carry and every step open to them."""
+    blueprint, grade, quality, effect = engineering
+    label = _craft_label(conn, grp)
+    unit = {"module": label, "slots": slots, "fitted": None, "upgrades": [], "effects": [], "switches": []}
+    fdname = None
+    if blueprint:
+        fdname = next((f for f in data["listed"] if f.lower() == blueprint.lower()), None)
+        grade = grade or 0
+        effect_name = effect and (_lookup_display_name(
+            conn, "SELECT name FROM coriolis_experimental_effects WHERE lower(edname) = lower(?) LIMIT 1", effect) or effect)
+        unit["fitted"] = {"upgrade": data["names"].get(fdname, blueprint), "grade": grade, "effect": effect_name,
+                          "recognised": fdname is not None, "finished": True}
+        if fdname is None:
+            return unit
+    for candidate, step, kind in cr.graded_candidates(fdname, grade, quality, data["offered"]):
+        name = data["names"].get(candidate, candidate)
+        materials, _ = _step_cost(conn, label, [grp], name, candidate, step)
+        where = cr.assess(materials, _held_amounts(conn, materials),
+                          _engineers_offering(conn, [grp], candidate, step), step)
+        if kind in ("next", "finish"):
+            unit["fitted"]["finished"] = False
+        if where:
+            unit["switches" if kind == "switch" else "upgrades"].append(
+                {"upgrade": name, "grade": step, "kind": kind, **where})
+    if any(i["kind"] == "next" and i["status"] == "ready" for i in unit["upgrades"]):
+        unit["upgrades"] = [i for i in unit["upgrades"] if i["kind"] != "finish"]
+    if fdname and not effect:
+        unit["effects"] = _open_effects(conn, label, grp, fdname, grade, data["effects"])
+    return unit
+
+
+def _craft_units(conn, modules):
+    """The fitted modules an engineer can do something with, identical ones (same group, same
+    engineering) together."""
+    together = {}
+    for m in modules:
+        together.setdefault((m["grp"], m["engineering"]), []).append(m["slot"])
+    units, groups = [], {}
+    for (grp, engineering), slots in together.items():
+        if grp not in groups:
+            groups[grp] = _group_craft_data(conn, grp)
+        data = groups[grp]
+        if engineering[0] or any(1 in grades for grades in data["offered"].values()):
+            units.append(_craft_unit(conn, grp, slots, engineering, data))
+    return units
+
+
+@_needs_setup
+def craft_options(module_name: str = None) -> dict:
+    """What the commander could craft right now on the ship they are flying, and what is stopping the
+    rest. With no module named: an overview ending in "which module?". With one: that module's next
+    upgrade, experimental effects and switches."""
+    typed = "" if _unset(module_name) is None else str(module_name).strip()
+    wanted = re.sub(r"^(?:my|the|your)\s+", "", typed, flags=re.IGNORECASE)
+    key = squash(wanted)
+    conn = _connect()
+    try:
+        if not conn.execute("SELECT 1 FROM current_loadout_modules LIMIT 1").fetchone():
+            return {"found": False, "reason": f"Ellie has no ship loadout yet: {_RUN_WATCHER}"}
+        if not conn.execute("SELECT 1 FROM materials_inventory LIMIT 1").fetchone():
+            return {"found": False, "reason": f"Ellie has no materials list yet: {_RUN_WATCHER}"}
+        engineers, as_of = _journal_engineers(conn)
+        if not engineers:
+            return {"found": False, "reason": eu.NOT_RUN_NOTE}
+        groups = None
+        if key not in _WHOLE_SHIP_WORDS:
+            groups = _craft_groups(conn, wanted)
+            if not groups:
+                return {"found": False, "module": typed,
+                        "reason": f"Ellie doesn't know a module called '{typed}'. {_MODULE_HINT}"}
+        modules = _fitted_modules(conn)
+        if groups:
+            modules = [m for m in modules if m["grp"] in groups]
+            if not modules:
+                return {"found": False, "module": typed, "reason": "You don't have one fitted on this ship."}
+        units = _craft_units(conn, modules)
+    finally:
+        conn.close()
+    if groups and not units:
+        return {"found": False, "module": typed, "reason": "Ellie has no upgrade data for it."}
+    report = cr.module_report(units) if groups else cr.ship_report(units)
+    fresh = eu.freshness(as_of)
+    if fresh["stale"] and fresh["note"]:
+        report["summary"] += " " + fresh["note"]
+    return {"found": True, "scope": "module" if groups else "ship", **report,
+            "as_of": fresh["as_of"], "stale": fresh["stale"]}
+
+
 @_needs_setup
 def get_material_count(material_name: str) -> dict:
     """Exact on-hand count for ONE specific material, by exact name. Use

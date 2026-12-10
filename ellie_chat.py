@@ -142,7 +142,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_engineer",
-            "description": "Get an engineer's location, prerequisites to unlock, what blueprints/upgrades they offer, and what the commander still has to do to unlock them.",
+            "description": "Look up an engineer by name (for example 'Who is Hera Tani?'): location, prerequisites to unlock, what blueprints/upgrades they offer, and what the commander still has to do to unlock them.",
             "parameters": {
                 "type": "object",
                 "properties": {"name": {"type": "string", "description": "Engineer's name, e.g. 'Bill Turner'"}},
@@ -251,6 +251,17 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "craft_options",
+            "description": "What the commander can craft or upgrade right now on their ship or on one module of it. Use it whenever no blueprint is named, for example 'What can I craft?', 'Can I upgrade anything?', 'What can I do to my thrusters?' or 'Anything for my power plant?'. When its summary ends with a question, ask the commander that question.",
+            "parameters": {
+                "type": "object",
+                "properties": {"module_name": {"type": "string", "description": "One module to look at, e.g. 'thrusters'; leave out for the whole ship"}},
+            },
+        },
+    },
 ]
 
 DISPATCH = {
@@ -266,6 +277,7 @@ DISPATCH = {
     "simulate_module_swap": qf.simulate_module_swap,
     "plan_upgrade": qf.plan_upgrade,
     "next_engineer_unlocks": qf.next_engineer_unlocks,
+    "craft_options": qf.craft_options,
 }
 
 

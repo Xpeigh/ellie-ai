@@ -21,8 +21,8 @@ def test_the_ranking_tool_is_registered_with_an_optional_limit():
 
 def test_get_engineer_says_it_covers_where_the_commander_stands():
     assert _tool("get_engineer")["description"] == (
-        "Get an engineer's location, prerequisites to unlock, what blueprints/upgrades they offer, and what the "
-        "commander still has to do to unlock them.")
+        "Look up an engineer by name (for example 'Who is Hera Tani?'): location, prerequisites to unlock, what "
+        "blueprints/upgrades they offer, and what the commander still has to do to unlock them.")
 
 
 def test_call_tool_reaches_it_with_no_arguments(monkeypatch):

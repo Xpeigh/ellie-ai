@@ -110,6 +110,7 @@ TOOL_CALLS = {
     "simulate_module_swap (refused)": lambda: qf.simulate_module_swap("frame shift drive", 1, "A"),
     "plan_upgrade": lambda: qf.plan_upgrade("Beam Laser", "Efficient", 3),
     "next_engineer_unlocks": lambda: qf.next_engineer_unlocks(),
+    "craft_options": lambda: qf.craft_options(),
 }
 
 
