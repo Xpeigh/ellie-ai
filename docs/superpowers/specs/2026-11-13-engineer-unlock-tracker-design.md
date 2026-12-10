@@ -127,6 +127,8 @@ The result also carries: `reachable_now` and `total_rows`; `still_open_after_lis
 
 `next_engineer_unlocks` is added to `TOOLS` and `DISPATCH` in `ellie_chat.py` and to the guard tests, with the `@_needs_setup` decorator directly above it. Tool-description wording is the lever that decides routing for a 2-4B model, so the first draft is tuned on the local benchmark against a control copy of `main` before the spec's wording is final, as for the planner; the spec is amended with what was learned. The README's tools list and `docs/blueprint-data.md` (or a short new section beside it) document both tools.
 
+**Result (2026-12-10, `bonsai-2:4b`, 5 trials).** The first-draft wording passed without tuning. All six new questions passed 5 of 5; the existing lookups scored 96/100 (control copy of `main`: 91/100) and the planner questions 27/30 (control: 24/30). Tool choice was right on all 30 new turns, but the model's read-back of a long summary is not flawless: once it said the commander was at the engineer's station, and once it turned "invited, not unlocked" around.
+
 ## 7. Testing
 
 - **Pure ticks:** referral at rank 5; at rank 3 with 52% for a 1/3 requirement (met) and with 20% (not met); referrer invited not unlocked; referrer unknown; each rank ladder, an Elite-plus rank, an unknown rank name; an unrecognised line stays quoted.
